@@ -2,9 +2,49 @@
 
 通过 Clash 本地代理、镜像节点或直连通道，加速下载 GitHub 资源与任意 http(s) 直链文件（官网安装包、CDN 文件等）的 Windows 桌面工具（GitHub 加速下载器）。
 
-**当前正式版：[v2.1.0](../../releases)（Rust + egui）**，源码位于 [`v2/`](v2/)。v1.0（Python）已归档至 [`legacy/`](legacy/)，仅作回退保留。
+**当前正式版：[v2.1.0](../../releases)（Rust + egui）**，源码位于 [`v2/`](v2/)。v1.0（Python）已归档至 [`legacy/`](legacy/)，仅作回退保留。v3（Tauri 2 + Vue 3）正在开发中，源码在仓库根目录，尚未发布。
 
-## 功能
+## v3（开发中）
+
+Tauri 2 + Vue 3 桌面端，Rust 异步内核。相对 v2 新增：多源镜像聚合、全局/任务级限速、并发上限、BT（磁力 / `.torrent`）、浏览器下载接管、托盘常驻与悬浮小工具、日志查看。
+
+### 构建与运行
+
+需要 Node.js 与 Rust 工具链（rustup 1.85+）：
+
+```bat
+npm install
+npm run tauri build
+```
+
+产物：
+
+- 安装包：`src-tauri/target/release/bundle/nsis/VortexDL_3.0.0-dev_x64-setup.exe`
+- 免安装 exe：`src-tauri/target/release/vortexdl.exe`
+
+**桌面端只能用 `npm run tauri build`，不要用 `cargo build --release`。** 直接 cargo 构建不会启用 `tauri/custom-protocol`，前端资源不会嵌进 exe，运行后窗口会一直连 `http://localhost:1420` 显示「localhost 拒绝连接」。`src-tauri/build.rs` 已加编译期守卫，用错命令会直接编译失败。
+
+只要 exe 不出安装包：`npm run tauri build -- --no-bundle`。开发调试：`npm run tauri dev`。
+
+### 浏览器下载接管
+
+[`browser-extension/`](browser-extension/) 是 MV3 扩展，把浏览器的新下载转交给桌面端多线程引擎。
+
+1. Chrome / Edge → 扩展管理 → 开启「开发者模式」→「加载已解压的扩展程序」→ 选择 `browser-extension/`。
+2. 打开扩展选项页，填入端口（默认 `24556`）与 Token（桌面端「设置 → 浏览器下载接管」里复制）。
+3. Edge 还需在扩展详情页的「站点访问权限」中允许 `http://127.0.0.1/*`，否则转发会被浏览器拦截。
+
+流程：浏览器产生新下载 → 桌面端弹出「新建任务」确认 → 选「立即下载」则转交并清掉浏览器副本，选「使用浏览器下载」则把下载交还浏览器（期间浏览器那份保持暂停，不会丢文件）。桌面端未运行时，扩展会用 `vortexdl://` 协议把它拉起来再重试。
+
+### v3 目录
+
+```
+src/                Vue 3 前端（stores / components / lib）
+src-tauri/          Rust 内核与 Tauri 应用（engine / store / commands）
+browser-extension/  浏览器下载接管扩展（MV3）
+```
+
+## 功能（v2）
 
 - **任意直链下载**：不只 GitHub——官网安装包、CDN 文件等 http(s) 直链均可下载；GitHub 链接自动识别 Release 资产包 / Raw 文件 / blob 文件页 / 仓库压缩包 / 仓库主页，外部直链自动提取文件名
 - **许可门槛站点自动确认**：SEGGER 等需勾选许可条款的下载链接，自动提交确认后获取真实文件
@@ -18,7 +58,7 @@
 - **配置持久化**：兼容 v1 的 config.json
 - 单文件 EXE（约 8.7 MB，免安装）
 
-## 使用
+## 使用（v2）
 
 需要 Rust 工具链（rustup 安装 1.85+）：
 

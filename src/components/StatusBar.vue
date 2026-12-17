@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 底部状态栏：任务统计 + 12 段实时频谱 + ↓/↑ 速率 + DHT 节点 + 乌龟限速开关
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { ArrowDown, ArrowUp, Gauge, Globe, ShieldCheck } from 'lucide-vue-next';
+import { ArrowDown, ArrowUp, Gauge, Globe } from 'lucide-vue-next';
+import LadderIcon from './LadderIcon.vue';
 import { useAppStore } from '../stores/app';
 import { formatSpeed } from '../utils/format';
 
@@ -84,7 +85,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
             : `Clash 未连接 (127.0.0.1:${store.settings.proxyPort})——勾选「通过 Clash 代理下载」的任务将无法走加速通道`
         "
       >
-        <ShieldCheck class="h-3 w-3" :class="store.clash.ok ? 'text-emerald-500' : ''" />
+        <LadderIcon class="h-3 w-3" :class="store.clash.ok ? 'text-emerald-500' : ''" />
         <span>
           {{
             store.clash.checking

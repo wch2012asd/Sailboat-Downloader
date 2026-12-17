@@ -82,6 +82,10 @@ export const api = {
   saveTextFile(path: string, content: string): Promise<void> {
     return invoke('save_text_file', { path, content });
   },
+  /** 浏览器接管：把用户在「新建任务」里的决定告诉桌面端（true=接管，false=交还浏览器下载） */
+  resolveTakeover(id: string, accept: boolean): Promise<void> {
+    return invoke('resolve_takeover', { id, accept });
+  },
   /** 重新下载：清断点从零开始（保留任务 id 与已完成的最终文件） */
   restartTask(id: string): Promise<void> {
     return invoke('restart_task', { id });

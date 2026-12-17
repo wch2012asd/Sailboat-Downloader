@@ -344,7 +344,12 @@ pub async fn remove_task(
             }
         }
     }
-    state.store.delete_task(&id).await.map_err(|e| e.to_string())
+    state.store.delete_task(&id).await.map_err(|e| e.to_string())?;
+    // BT 任务：把种子从会话摘掉（仅在会话已存在时处理，不为删除任务专门拉起会话）
+    if let Some(engine) = state.manager.bt_engine_ready() {
+        engine.remove(&id, false).await;
+    }
+    Ok(())
 }
 
 /// 删除任务的落地文件与分段残留（{name}.part* / .vdl.json / .ghdl.json）。
@@ -733,4 +738,11 @@ pub async fn read_log_tail(
 #[tauri::command]
 pub async fn save_text_file(path: String, content: String) -> Result<(), String> {
     tokio::fs::write(&path, content).await.map_err(|e| e.to_string())
+}
+
+/// 用户在「新建任务」里对浏览器接管做了决定：accept=true 由 VortexDL 接管，
+/// false 交还浏览器下载（扩展据此取消或恢复浏览器那份）。
+#[tauri::command]
+pub fn resolve_takeover(id: String, accept: bool) {
+    crate::engine::takeover::resolve(&id, accept);
 }

@@ -101,6 +101,29 @@ function deriveSegments(total: number, downloaded: number, count: number): TaskS
   return segs;
 }
 
+/** 真实逐段字节（后端从 .part 读取）→ 分段状态；段长按等分近似（后端 plan_segments 只差 1 字节） */
+function segmentsFromBytes(total: number, bytes: number[]): TaskSegment[] {
+  if (total <= 0 || bytes.length === 0) return [];
+  const c = bytes.length;
+  const chunk = Math.floor(total / c);
+  return bytes.map((got, i) => {
+    const startByte = i * chunk;
+    const endByte = i === c - 1 ? total : (i + 1) * chunk;
+    const segTotal = endByte - startByte;
+    const downloadedBytes = Math.min(got, segTotal);
+    const isComplete = downloadedBytes >= segTotal;
+    return {
+      id: i + 1,
+      startByte,
+      endByte,
+      downloadedBytes,
+      speed: 0,
+      latencyMs: 0,
+      status: isComplete ? 'completed' : downloadedBytes > 0 ? 'active' : 'idle',
+    };
+  });
+}
+
 function backendToTask(bt: BackendTask): DownloadTask {
   const total = bt.total_bytes ?? 0;
   const threads = bt.segments ?? 8;
@@ -137,7 +160,7 @@ export const useAppStore = defineStore('app', {
     logs: [] as EngineLog[],
     speedHistory: Array(40).fill(0) as number[],
     searchQuery: '',
-    viewFilter: 'all' as ViewFilter,
+    viewFilter: 'downloading' as ViewFilter,
     categoryFilter: 'all' as TaskCategory | 'all',
     toasts: [] as ToastMessage[],
     initialized: false,
@@ -344,16 +367,15 @@ export const useAppStore = defineStore('app', {
           t.downloadedSize = ev.Progress.downloaded;
           t.speed = ev.Progress.speed_bps;
           if (ev.Progress.total > 0) t.totalSize = ev.Progress.total;
-          // 真实逐段字节（后端从 .part 读取），分块矩阵据此着色
-          if (ev.Progress.segments?.length) t.segmentBytes = ev.Progress.segments;
+          // 真实逐段字节（后端从 .part 读取），分块矩阵据此着色；
+          // 单流/BT 不上报分段快照，清掉旧值避免矩阵停留在上一次分段的状态
+          const segBytes = ev.Progress.segments?.length ? ev.Progress.segments : undefined;
+          t.segmentBytes = segBytes;
           // 状态广播漏网兜底：有进度事件流动 = 引擎正在传输
           if (t.status !== 'completed' && t.status !== 'paused') t.status = 'downloading';
-          // 分段状态跟随字节进度重排（等段顺序填充；真实分段快照经 IPC 后替换）
-          t.segments = deriveSegments(
-            t.totalSize,
-            t.downloadedSize,
-            t.segments.length || t.threads,
-          );
+          t.segments = segBytes
+            ? segmentsFromBytes(t.totalSize, segBytes)
+            : deriveSegments(t.totalSize, t.downloadedSize, t.segments.length || t.threads);
         }
         return;
       }

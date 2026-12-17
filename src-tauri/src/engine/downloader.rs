@@ -970,7 +970,6 @@ impl MultiState {
             if !self.done[i] && !self.claimed[i] {
                 if let Some(s) = self.best_alive() {
                     self.claimed[i] = true;
-                    self.attempts[i] += 1;
                     return Claim::Work(i, s);
                 }
                 // 有分段待领但没有存活源：在途段可能还会成功，先等再判死刑
@@ -1064,6 +1063,25 @@ impl ProxySwitcher {
         }
         first
     }
+
+    fn is_direct(&self) -> bool {
+        self.use_direct.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// 代理不可达时切到直连；返回 true 表示此后走直连，调用方应立刻重试且不消耗重试次数。
+/// 已切直连或没有直连客户端时返回 false，调用方按原逻辑判源失败/重试。
+fn try_switch_direct(
+    switcher: &ProxySwitcher,
+    tx: &mpsc::UnboundedSender<TaskEvent>,
+) -> bool {
+    if switcher.is_direct() || !switcher.has_direct() {
+        return false;
+    }
+    if switcher.switch_to_direct() {
+        log_evt(tx, LogLevel::Proxy, "代理不可达，本任务自动切换直连下载".into());
+    }
+    true
 }
 
 #[derive(Debug)]
@@ -1113,6 +1131,8 @@ async fn multi_worker(
             Claim::Work(i, s) => {
                 let seg = state.lock().unwrap().segs[i];
                 let url = state.lock().unwrap().sources[s].url.clone();
+                // 单源没有他源可改派：出错先同源重试（与单流一致）；多源保持立刻改派
+                let retry_same = state.lock().unwrap().sources.len() == 1;
                 {
                     let mut st = state.lock().unwrap();
                     st.attempts[i] += 1;
@@ -1123,10 +1143,8 @@ async fn multi_worker(
                     }
                 }
                 let start = Instant::now();
-                // 每次尝试前取当前客户端（代理断开被切换后自动走直连）
-                let cur = switcher.current();
                 match run_segment_from(
-                    cur,
+                    switcher.clone(),
                     url,
                     part_path(&save_path, i),
                     seg,
@@ -1135,7 +1153,7 @@ async fn multi_worker(
                     gate.clone(),
                     tx.clone(),
                     limits.clone(),
-                    false,
+                    retry_same,
                 )
                 .await
                 {
@@ -1382,7 +1400,7 @@ async fn run_segmented(
 /// （已写入部分保留，改派按 part 现有长度续传）。
 #[allow(clippy::too_many_arguments)]
 async fn run_segment_from(
-    client: reqwest::Client,
+    switcher: Arc<ProxySwitcher>,
     url: String,
     part: PathBuf,
     seg: Seg,
@@ -1400,6 +1418,8 @@ async fn run_segment_from(
         if !ctrl.wait_running().await {
             return Err(SegFail::Stopped);
         }
+        // 每次尝试现取客户端：代理被判定不可达后，后续尝试自动走直连
+        let client = switcher.current();
         let existing = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
         if existing > seg_len {
             return Err(SegFail::Fatal(format!(
@@ -1420,6 +1440,10 @@ async fn run_segment_from(
             Ok(r) => r,
             Err(e) => {
                 log_evt(&tx, LogLevel::Warn, format!("分段连接失败: {e}"));
+                if try_switch_direct(&switcher, &tx) {
+                    attempt -= 1; // 通道切换不算一次重试
+                    continue;
+                }
                 if !retry_same {
                     return Err(SegFail::SourceDown);
                 }
@@ -1445,6 +1469,10 @@ async fn run_segment_from(
             }
             s if (500..600).contains(&s) => {
                 log_evt(&tx, LogLevel::Warn, format!("分段下载遇到 HTTP {s}"));
+                if try_switch_direct(&switcher, &tx) {
+                    attempt -= 1; // 通道切换不算一次重试
+                    continue;
+                }
                 if !retry_same {
                     return Err(SegFail::SourceDown);
                 }
@@ -1510,6 +1538,10 @@ async fn run_segment_from(
         }
         if !interrupted {
             log_evt(&tx, LogLevel::Warn, "分段连接提前关闭".into());
+        }
+        if try_switch_direct(&switcher, &tx) {
+            attempt -= 1; // 通道切换不算一次重试
+            continue;
         }
         if !retry_same {
             // 多源：传输中断同样改派他源（已写部分保留）
@@ -2418,6 +2450,86 @@ mod tests {
         assert!(ok, "源死亡后应改派他源完成: {reason}");
         assert_eq!(fs::read(&path).unwrap(), body);
         let _ = fs::remove_file(&path);
+    }
+
+    /// 单源分段遇 5xx 应同源重试后完成。
+    /// 改前（retry_same 写死 false）连败 2 次即判源死亡，单源又无他源可改派 → 任务直接失败。
+    #[tokio::test]
+    async fn it_single_source_segmented_retries_same_source() {
+        let body = test_body(9 * 1024 * 1024);
+        let total = body.len() as u64;
+        let body_srv = body.clone();
+        // 前两次 GET 一律 500
+        let fails = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fails_srv = fails.clone();
+        let url = serve(30, move |_i, req| {
+            if req.method == "HEAD" {
+                return meta_resp(total, true);
+            }
+            let (start, end) = parse_range(req.range.as_deref().expect("必须带 Range"));
+            if fails_srv.fetch_add(1, Ordering::Relaxed) < 2 {
+                return FakeResp {
+                    status: 500,
+                    reason: "Internal Server Error",
+                    headers: vec![],
+                    body: Vec::new(),
+                    truncate_at: None,
+                };
+            }
+            FakeResp::partial(total, &body_srv, start, end)
+        })
+        .await;
+        let path = tmp_file("single-source-retry");
+        let (ok, reason, _) = run_to_end(spec_of(url, &path)).await;
+        assert!(ok, "单源分段遇 500 应同源重试后完成: {reason}");
+        assert_eq!(fs::read(&path).unwrap(), body);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn it_segment_falls_back_to_direct_when_proxy_dead() {
+        let body = test_body(1024 * 1024);
+        let total = body.len() as u64;
+        let body_srv = body.clone();
+        let url = serve(4, move |_i, req| {
+            let (start, end) = parse_range(req.range.as_deref().expect("必须带 Range"));
+            FakeResp::partial(total, &body_srv, start, end)
+        })
+        .await;
+
+        // 代理指向无人监听的端口：每次请求都连接失败；直连客户端指向假服务器
+        let dead_proxy = build_client(Some("http://127.0.0.1:1"), Duration::from_secs(5)).unwrap();
+        let direct = build_client(None, Duration::from_secs(5)).unwrap();
+        let switcher = Arc::new(ProxySwitcher::new(dead_proxy, Some(direct)));
+
+        let path = tmp_file("segment-direct-fallback");
+        let part = part_path(&path, 0);
+        let _ = fs::remove_file(&part);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // retry_same=false：改动前连接失败会立刻判源死亡，永远拿不到数据
+        let res = run_segment_from(
+            switcher,
+            url,
+            part.clone(),
+            plan_segments(total, 1)[0],
+            TaskControl::new(),
+            Arc::new(AtomicU64::new(0)),
+            None,
+            tx,
+            SpeedLimits::default(),
+            false,
+        )
+        .await;
+        assert!(matches!(res, Ok(())), "代理失效应切直连后完成分段");
+        assert_eq!(fs::read(&part).unwrap(), body, "分段内容应与源一致");
+        let mut switched = 0;
+        while let Ok(e) = rx.try_recv() {
+            if matches!(e, TaskEvent::Log(LogLevel::Proxy, _)) {
+                switched += 1;
+            }
+        }
+        assert_eq!(switched, 1, "通道切换日志只应记一次");
+        let _ = fs::remove_file(&part);
     }
 
     #[tokio::test]

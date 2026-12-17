@@ -7,7 +7,7 @@ import { api, isTauri } from '../lib/bridge';
 
 const props = defineProps<{
   isOpen: boolean;
-  prefill?: { url: string; fileName: string } | null;
+  prefill?: { id: string; url: string; fileName: string } | null;
 }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
@@ -28,6 +28,37 @@ const probeState = ref<'idle' | 'probing' | 'done' | 'fail'>('idle');
 const probeTotal = ref<number | null>(null);
 // fileName 当前值是否属于「自动推导」：自动值可被新链接覆盖，用户手动编辑过则保护
 const fileNameAuto = ref(true);
+// 浏览器接管请求：用户确认或放弃时都要回传桌面端，扩展据此取消或恢复浏览器那份下载
+const takeoverId = ref<string | null>(null);
+// 接管送来的原始链接：只有真下了它才算接管（用户可能改成别的链接或切到 BT 标签）
+const takeoverUrl = ref('');
+let takeoverResolved = false;
+
+/** 记下当前弹窗对应的接管请求 */
+function adoptTakeover(p: { id: string; url: string; fileName: string } | null | undefined) {
+  takeoverId.value = p?.id ?? null;
+  takeoverUrl.value = p?.url ?? '';
+  takeoverResolved = false;
+}
+
+/** 把用户对浏览器接管的决定告诉桌面端（同一个请求只回传一次） */
+async function resolveTakeover(accept: boolean) {
+  const id = takeoverId.value;
+  if (!id || takeoverResolved) return;
+  takeoverResolved = true;
+  takeoverId.value = null;
+  try {
+    await api.resolveTakeover(id, accept);
+  } catch {
+    // 桌面端已退出：扩展轮询超时会自行把下载还给浏览器
+  }
+}
+
+/** 「使用浏览器下载」：放弃接管，让浏览器继续下它自己那份 */
+function handBackToBrowser() {
+  void resolveTakeover(false);
+  emit('close');
+}
 
 let probeSeq = 0;
 let probeDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -46,7 +77,11 @@ function urlBaseName(u: string): string {
 watch(
   () => props.isOpen,
   (open) => {
-    if (!open) return;
+    if (!open) {
+      // 关掉弹窗 = 放弃接管：必须把浏览器那份下载放回去，否则文件会卡在暂停态
+      void resolveTakeover(false);
+      return;
+    }
     // 每次打开重置表单（上次的链接/文件名不能残留，否则自动取名逻辑被旧值挡住）
     tab.value = 'url';
     url.value = '';
@@ -59,6 +94,7 @@ watch(
     errorMsg.value = '';
     probeState.value = 'idle';
     probeTotal.value = null;
+    adoptTakeover(props.prefill);
     // 浏览器接管送来：预填链接与文件名，由用户确认后再下载。
     // 预填名若与链接末段相同，说明只是从 URL 猜的（GitHub release-assets 这类链接
     // 末段是 GUID，真名在 Content-Disposition 里），保持"自动"让探测结果纠正它。
@@ -66,6 +102,23 @@ watch(
       url.value = props.prefill.url;
       fileName.value = props.prefill.fileName;
       fileNameAuto.value = props.prefill.fileName === urlBaseName(props.prefill.url);
+    }
+  },
+);
+
+// 弹窗开着时又来一条接管（连点两个下载）：上一条还没决定就被顶掉，必须把浏览器那份还回去
+watch(
+  () => props.prefill,
+  (next) => {
+    if (!props.isOpen) return;
+    // 与打开时同一条（或随打开一起变化）已由上面的监听处理
+    if ((next?.id ?? null) === takeoverId.value) return;
+    void resolveTakeover(false);
+    adoptTakeover(next);
+    if (next) {
+      url.value = next.url;
+      fileName.value = next.fileName;
+      fileNameAuto.value = next.fileName === urlBaseName(next.url);
     }
   },
 );
@@ -209,6 +262,8 @@ async function submit() {
         });
       }
       store.addToast(`已批量创建 ${lines.length} 个任务`, 'success');
+      // 批量里真有接管那条链接才算接管，否则把浏览器那份下载还回去
+      await resolveTakeover(lines.includes(takeoverUrl.value));
       emit('close');
       return;
     }
@@ -250,6 +305,8 @@ async function submit() {
         : `已成功创建任务: ${name}${useClash.value ? '（经 Clash 代理）' : ''}${uniqueMirrors.length > 0 ? `（${uniqueMirrors.length + 1} 个镜像源）` : ''}`,
       'success',
     );
+    // 只有真下了接管那条链接才让扩展清掉浏览器副本（用户可能改了链接或切到了 BT 标签）
+    await resolveTakeover(url.value.trim() === takeoverUrl.value);
     emit('close');
   } catch (e) {
     errorMsg.value = `创建失败: ${String(e)}`;
@@ -441,6 +498,14 @@ async function submit() {
         </div>
 
         <div class="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <button
+            v-if="takeoverId"
+            type="button"
+            class="mr-auto cursor-pointer rounded-md border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            @click="handBackToBrowser"
+          >
+            使用浏览器下载
+          </button>
           <button
             type="button"
             class="cursor-pointer rounded-md px-4 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"

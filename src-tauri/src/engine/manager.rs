@@ -39,6 +39,11 @@ enum Cmd {
     Refill,
 }
 
+/// 测试用：统计 [`TaskManager::bt_engine`] 实际创建会话的次数（并发首个 BT 任务只应建一份）。
+#[cfg(test)]
+pub static BT_ENGINE_CREATIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 pub struct TaskManager {
     store: Store,
     /// 并行上限（设置页可运行时调整；调大后触发补位）
@@ -262,17 +267,34 @@ impl TaskManager {
             .await
             .and_then(|s| s.parse::<bool>().ok())
             .unwrap_or(true);
-        let engine = BtEngine::new(PathBuf::from(default_dir), port, enable_dht, enable_upnp)
+        let upload_limit = self
+            .setting_of("bt_upload_limit_bps")
             .await
-            .map_err(|e| format!("BT 会话创建失败: {e}"))?;
-        // 会话级上传限速初值（B/s，0/缺失 = 不限）；之后可经 set_upload_limit 运行时调整
-        if let Some(bps) = self.setting_of("bt_upload_limit_bps").await.and_then(|s| s.parse::<u32>().ok()) {
-            engine.set_upload_limit(bps);
-        }
-        if let Some(bps) = self.setting_of("global_limit_bps").await.and_then(|s| s.parse::<u32>().ok()) {
-            engine.set_download_limit(bps);
-        }
-        Ok(self.bt.get_or_init(move || async move { engine }).await.clone())
+            .and_then(|s| s.parse::<u32>().ok());
+        let download_limit = self
+            .setting_of("global_limit_bps")
+            .await
+            .and_then(|s| s.parse::<u32>().ok());
+        // 会话创建必须整体放进 get_or_try_init：先判空再建会让并发的首个 BT 任务各建一份会话
+        let engine = self
+            .bt
+            .get_or_try_init(|| async move {
+                #[cfg(test)]
+                BT_ENGINE_CREATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let engine = BtEngine::new(PathBuf::from(default_dir), port, enable_dht, enable_upnp)
+                    .await
+                    .map_err(|e| format!("BT 会话创建失败: {e}"))?;
+                // 会话级限速初值（B/s，0/缺失 = 不限）；之后可经 set_upload_limit 运行时调整
+                if let Some(bps) = upload_limit {
+                    engine.set_upload_limit(bps);
+                }
+                if let Some(bps) = download_limit {
+                    engine.set_download_limit(bps);
+                }
+                Ok::<_, String>(engine)
+            })
+            .await?;
+        Ok(engine.clone())
     }
 
     /// 启动一个任务；返回其控制句柄（调用方负责注册活跃表）。规格不可用时返回 Err。
@@ -680,6 +702,36 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// 回归：并发的首个 BT 任务只能建一份会话。先判空再建的话，多个调用会各建一份。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_first_bt_engine_creates_one_session() {
+        let store = Store::open_memory().await.unwrap();
+        let dir = work_dir("bt-session");
+        store.set_setting("save_dir", &dir.to_string_lossy()).await.unwrap();
+        store.set_setting("bt_listen_port", "46128").await.unwrap();
+        store.set_setting("bt_enable_dht", "false").await.unwrap();
+        store.set_setting("bt_enable_upnp", "false").await.unwrap();
+        let m = mgr(store, 2);
+        let before = BT_ENGINE_CREATIONS.load(std::sync::atomic::Ordering::Relaxed);
+
+        let mut tasks = Vec::new();
+        for _ in 0..4 {
+            let m = m.clone();
+            tasks.push(tokio::spawn(async move { m.bt_engine().await }));
+        }
+        let mut engines = Vec::new();
+        for t in tasks {
+            engines.push(t.await.unwrap().expect("并发获取 BT 会话不应失败"));
+        }
+        assert!(
+            engines.windows(2).all(|w| Arc::ptr_eq(&w[0], &w[1])),
+            "并发调用应拿到同一份会话"
+        );
+        let created = BT_ENGINE_CREATIONS.load(std::sync::atomic::Ordering::Relaxed) - before;
+        assert_eq!(created, 1, "4 个并发调用只应创建 1 份会话");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

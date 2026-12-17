@@ -305,7 +305,7 @@ fn install_panic_log(data_dir: PathBuf) {
 static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 显示主窗口并隐藏悬浮控件（托盘左键/菜单、悬浮控件点击都走这里）。
-fn show_main(app: &tauri::AppHandle) {
+pub(crate) fn show_main(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -798,6 +798,7 @@ pub fn run() {
                 }
             });
             // 浏览器接管监听（127.0.0.1，端口走设置，默认 24556）
+            engine::takeover::register_wake_protocol();
             let app_handle_for_takeover = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let port = engine::takeover::takeover_port(&state).await;
@@ -847,6 +848,7 @@ pub fn run() {
             commands::append_log_lines,
             commands::read_log_tail,
             commands::save_text_file,
+            commands::resolve_takeover,
         ])
         .run(tauri::generate_context!())
         .expect("VortexDL 启动失败");

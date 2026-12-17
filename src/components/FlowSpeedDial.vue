@@ -33,7 +33,8 @@ const pathD = computed(() =>
 );
 const areaD = computed(() => `${pathD.value} L ${SPARK_W} ${SPARK_H} L 0 ${SPARK_H} Z`);
 
-// 通道健康度：活跃分段数近似连接池占用；延迟数据 IPC 未上报前显示 --
+// 通道健康度：Clash 链路巡检的真实状态与 TCP 延迟（store.clash，30s 复检）；
+// 活跃分段数近似连接池占用
 const activeSockets = computed(() => {
   let n = 0;
   for (const t of store.tasks) {
@@ -41,6 +42,19 @@ const activeSockets = computed(() => {
   }
   return n;
 });
+const healthText = computed(() =>
+  store.clash.checking ? '检测中…' : store.clash.ok ? 'Clash 已连接' : 'Clash 未连接',
+);
+const healthClass = computed(() =>
+  store.clash.checking
+    ? 'text-slate-400 dark:text-slate-500'
+    : store.clash.ok
+      ? 'text-emerald-600 dark:text-emerald-400'
+      : 'text-rose-500',
+);
+const latencyText = computed(() =>
+  store.clash.latencyMs == null ? '--' : `${store.clash.latencyMs} ms`,
+);
 const runtimeText = computed(() => {
   const secs = Math.floor((Date.now() - appStartedAt) / 1000);
   const h = Math.floor(secs / 3600);
@@ -149,12 +163,12 @@ const sessionAvg = computed(() => {
             <Cpu class="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             <span>通道健康度</span>
           </div>
-          <span class="font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-400">100% 畅通</span>
+          <span class="font-mono text-[10px] font-bold" :class="healthClass">{{ healthText }}</span>
         </div>
         <div class="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
           <div class="rounded border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
             <span class="block text-[10px] text-slate-500">TCP 延迟</span>
-            <span class="font-bold text-emerald-600 dark:text-emerald-400">18 ms</span>
+            <span class="font-bold" :class="healthClass">{{ latencyText }}</span>
           </div>
           <div class="rounded border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900/60">
             <span class="block text-[10px] text-slate-500">活跃连接池</span>

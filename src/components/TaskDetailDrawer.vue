@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import { useAppStore } from '../stores/app';
+import SegmentPipe from './SegmentPipe.vue';
 import { api, isTauri } from '../lib/bridge';
 import { formatBytes, formatDate, formatEta, formatSpeed } from '../utils/format';
 import type { DownloadTask } from '../types';
@@ -253,13 +254,7 @@ function segClass(status: string) {
         </span>
         <span class="font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200">{{ percent }}%</span>
       </div>
-      <div class="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-        <div
-          class="h-full rounded-full transition-all"
-          :class="task.status === 'completed' ? 'bg-emerald-500' : 'bg-blue-500'"
-          :style="{ width: `${percent}%` }"
-        />
-      </div>
+      <SegmentPipe :task="task" />
     </div>
 
     <!-- 标签 -->

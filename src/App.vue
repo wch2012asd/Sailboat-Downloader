@@ -21,15 +21,21 @@ const selectedTaskId = ref<string | null>(null);
 const selectedTask = computed(() =>
   selectedTaskId.value ? (store.tasks.find((t) => t.id === selectedTaskId.value) ?? null) : null,
 );
+// 切换筛选标签后，侧栏选中的任务可能已不在当前列表里 → 直接收起
+watch([() => store.viewFilter, () => store.categoryFilter], () => {
+  selectedTaskId.value = null;
+});
 const isSettingsOpen = ref(false);
 const isLogsOpen = ref(false);
 const isAboutOpen = ref(false);
 // 浏览器接管送来的链接：打开「新建任务」并预填，等用户确认后才下载
-const newTaskPrefill = ref<{ url: string; fileName: string } | null>(null);
+// id 用于把用户「接管 / 交还浏览器」的决定回传给桌面端
+const newTaskPrefill = ref<{ id: string; url: string; fileName: string } | null>(null);
 let unlistenTakeover: (() => void) | null = null;
 
 function openNewTask() {
-  newTaskPrefill.value = null;
+  // 弹窗已开着时（多半是接管送来的链接）不清预填，否则用户还没决定的那条接管会被顶掉
+  if (!isNewTaskOpen.value) newTaskPrefill.value = null;
   isNewTaskOpen.value = true;
 }
 
@@ -78,7 +84,7 @@ onMounted(async () => {
     const { listen } = await import('@tauri-apps/api/event');
     // 悬浮控件的「新建任务」：窗口已被唤起，这里只需弹出对话框
     void listen('ui:new-task', () => openNewTask());
-    unlistenTakeover = await listen<{ url: string; fileName: string }>(
+    unlistenTakeover = await listen<{ id: string; url: string; fileName: string }>(
       'takeover:new-task',
       (e) => {
         newTaskPrefill.value = e.payload;
@@ -112,8 +118,8 @@ onBeforeUnmount(() => {
     <FlowSpeedDial :on-new-task="openNewTask" />
 
     <div class="flex min-h-0 flex-1">
-      <div class="min-w-0 flex-1">
-        <TaskStreamDeck @select="(t) => (selectedTaskId = t.id)" />
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <TaskStreamDeck :drawer-open="!!selectedTask" @select="(t) => (selectedTaskId = t.id)" />
       </div>
       <TaskDetailDrawer :task="selectedTask" @close="selectedTaskId = null" />
     </div>

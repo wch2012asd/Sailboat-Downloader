@@ -4,14 +4,17 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   Play, Pause, RotateCw, FolderOpen, Trash2, Copy, ChevronDown, ChevronRight,
   CheckCircle2, Check, Film, Archive, Package, FileText, Magnet, Archive as ArchiveIcon,
-  ShieldCheck, Pencil, FileWarning,
+  Pencil, FileWarning, Loader2, AlertCircle, Clock,
 } from 'lucide-vue-next';
 import EditTaskModal from './EditTaskModal.vue';
+import SegmentPipe from './SegmentPipe.vue';
+import LadderIcon from './LadderIcon.vue';
 import { useAppStore } from '../stores/app';
 import { api, isTauri } from '../lib/bridge';
 import { formatBytes, formatSpeed, formatEta, formatDate } from '../utils/format';
 import type { DownloadTask, TaskCategory, ViewFilter } from '../types';
 
+const props = defineProps<{ drawerOpen?: boolean }>();
 const store = useAppStore();
 // 详情改由右侧栏展示：卡片只发出选中事件
 const emit = defineEmits<{ (e: 'select', task: DownloadTask): void }>();
@@ -22,6 +25,16 @@ const editingTask = ref<DownloadTask | null>(null);
 
 onMounted(() => document.addEventListener('click', closeCtx));
 onBeforeUnmount(() => document.removeEventListener('click', closeCtx));
+
+function onCardClick(e: MouseEvent, task: DownloadTask) {
+  // 卡片里的操作按钮自己处理点击，不触发侧栏切换
+  if ((e.target as HTMLElement).closest('button')) return;
+  emit('select', task);
+}
+function onCardDblClick(e: MouseEvent, task: DownloadTask) {
+  if ((e.target as HTMLElement).closest('button')) return;
+  emit('select', task);
+}
 
 function openCtx(e: MouseEvent, task: DownloadTask) {
   // 边缘防溢出：菜单尺寸约 160x90
@@ -87,6 +100,59 @@ function fileBadge(category: TaskCategory, filename: string) {
 }
 
 
+function progressText(task: DownloadTask) {
+  return task.totalSize > 0
+    ? Math.min(100, Math.floor((task.downloadedSize / task.totalSize) * 100)) + '%'
+    : formatBytes(task.downloadedSize);
+}
+
+function statusIcon(task: DownloadTask) {
+  switch (task.status) {
+    case 'completed':
+      return CheckCircle2;
+    case 'downloading':
+      return Loader2;
+    case 'paused':
+      return Pause;
+    case 'error':
+    case 'cancelled':
+      return AlertCircle;
+    default:
+      return Clock;
+  }
+}
+
+function statusTone(task: DownloadTask) {
+  switch (task.status) {
+    case 'completed':
+      return 'text-emerald-600 dark:text-emerald-400';
+    case 'downloading':
+      return 'text-blue-600 dark:text-blue-400';
+    case 'error':
+    case 'cancelled':
+      return 'text-rose-500';
+    default:
+      return 'text-slate-400 dark:text-slate-500';
+  }
+}
+
+function statusTitle(task: DownloadTask) {
+  switch (task.status) {
+    case 'completed':
+      return '已完成';
+    case 'downloading':
+      return '下载中';
+    case 'paused':
+      return '已暂停';
+    case 'error':
+      return task.errorMessage || '下载失败';
+    case 'cancelled':
+      return '已取消';
+    default:
+      return '等待开始';
+  }
+}
+
 async function copyUrl(task: DownloadTask) {
   if (!task.url) {
     store.addToast('该任务没有可复制的链接（旧任务记录可能缺少 URL）', 'error');
@@ -110,7 +176,7 @@ async function copyHash(hash: string) {
 <template>
   <div class="flex flex-1 flex-col overflow-hidden px-5 pb-5 select-none">
     <!-- 筛选条：状态 × 格式 -->
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2 dark:border-slate-800/80">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2 dark:border-slate-800/80">
       <div class="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-200/60 p-1 text-xs dark:border-slate-800 dark:bg-slate-900">
         <button
           v-for="item in VIEW_FILTERS"
@@ -145,7 +211,7 @@ async function copyHash(hash: string) {
     </div>
 
     <!-- 任务卡片流 -->
-    <div class="flex-1 space-y-3 overflow-y-auto pr-1">
+    <div class="flex-1 space-y-2 overflow-y-auto pr-1">
       <div
         v-if="store.filteredTasks.length === 0"
         class="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/50 p-8 text-center dark:border-slate-800 dark:bg-transparent"
@@ -158,7 +224,9 @@ async function copyHash(hash: string) {
       <div
         v-for="task in store.filteredTasks"
         :key="task.id"
-        class="overflow-hidden rounded-2xl border transition-all"
+        class="cursor-pointer overflow-hidden rounded-2xl border transition-all"
+        @click="onCardClick($event, task)"
+        @dblclick="onCardDblClick($event, task)"
         @contextmenu.prevent="openCtx($event, task)"
         :class="
           task.status === 'downloading'
@@ -169,11 +237,11 @@ async function copyHash(hash: string) {
         "
       >
         <!-- 卡片主面 -->
-        <div class="flex flex-col justify-between gap-4 p-4 lg:flex-row lg:items-center">
+        <div class="flex flex-col justify-between gap-3 px-3.5 py-2.5 lg:flex-row lg:items-center">
           <!-- 左：徽标与名称 -->
-          <div class="flex min-w-0 flex-1 items-center gap-3.5">
+          <div class="flex min-w-0 items-center gap-3 lg:flex-[2_1_0%]">
             <div
-              class="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border bg-gradient-to-br shadow-xs"
+              class="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl border bg-gradient-to-br shadow-xs"
               :class="fileBadge(task.category, task.name).color"
             >
               <component :is="fileBadge(task.category, task.name).icon" class="h-3.5 w-3.5" />
@@ -183,32 +251,33 @@ async function copyHash(hash: string) {
             </div>
 
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
+              <div class="flex min-w-0 items-center gap-2">
                 <h3 class="truncate text-xs font-semibold text-slate-900 dark:text-slate-100" :title="task.name">
                   {{ task.name }}
                 </h3>
                 <span
                   v-if="task.isTorrent"
-                  class="rounded-md border border-teal-500/30 bg-teal-500/15 px-1.5 py-0.2 font-mono text-[9px] text-teal-600 dark:text-teal-400"
+                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-teal-500/30 bg-teal-500/15 text-teal-600 dark:text-teal-400"
+                  title="BT 任务（磁力 / 种子）"
                 >
-                  BT
+                  <Magnet class="h-3 w-3" />
                 </span>
                 <span
                   v-if="task.useClash"
-                  class="flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                   :title="`经 Clash 本地代理 127.0.0.1:${store.settings.proxyPort} 下载`"
                 >
-                  <ShieldCheck class="h-2.5 w-2.5" /> Clash
+                  <LadderIcon class="h-3 w-3" />
                 </span>
                 <span
                   v-if="store.missingFileIds.includes(task.id)"
-                  class="flex items-center gap-0.5 rounded-md border border-rose-500/30 bg-rose-500/15 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-rose-600 dark:text-rose-400"
-                  title="落地文件已不在磁盘上（可能被删除或移动），需要重新下载"
+                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                  title="文件缺失：落地文件已不在磁盘上（可能被删除或移动），需要重新下载"
                 >
-                  <FileWarning class="h-2.5 w-2.5" /> 文件缺失
+                  <FileWarning class="h-3 w-3" />
                 </span>
               </div>
-              <div class="mt-1 flex items-center gap-2 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              <div class="mt-0.5 flex items-center gap-2 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
                 <span class="max-w-xs truncate">{{ task.url || task.savePath }}</span>
                 <span>·</span>
                 <span>{{ formatBytes(task.totalSize) }}</span>
@@ -218,24 +287,33 @@ async function copyHash(hash: string) {
             </div>
           </div>
 
-          <!-- 中：分段流管 -->
-          <div class="w-full space-y-1.5 lg:w-72">
+          <!-- 中：侧栏打开时分段流管移入侧栏，这里只保留状态图标 + 百分比 -->
+          <div v-if="props.drawerOpen" class="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
+            <component
+              :is="statusIcon(task)"
+              class="h-3.5 w-3.5 shrink-0"
+              :class="[statusTone(task), task.status === 'downloading' ? 'animate-spin' : '']"
+              :title="statusTitle(task)"
+            />
+            <span class="font-bold text-slate-800 dark:text-slate-200">{{ progressText(task) }}</span>
+            <span v-if="task.status === 'downloading' && task.speed > 0" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+              {{ formatSpeed(task.speed) }}
+            </span>
+          </div>
+
+          <!-- 中：分段流管（与左侧按 1:2 分配，宽屏时封顶 w-72） -->
+          <div v-else class="w-full space-y-1.5 lg:w-auto lg:min-w-[120px] lg:max-w-72 lg:flex-[1_1_0%]">
             <div class="flex items-center justify-between font-mono text-xs tabular-nums">
               <div class="flex items-center gap-1.5">
-                <span class="font-bold text-slate-800 dark:text-slate-200">
-                  {{ task.totalSize > 0 ? Math.min(100, Math.floor((task.downloadedSize / task.totalSize) * 100)) + '%' : formatBytes(task.downloadedSize) }}
-                </span>
+                <component
+                  :is="statusIcon(task)"
+                  class="h-3.5 w-3.5 shrink-0"
+                  :class="[statusTone(task), task.status === 'downloading' ? 'animate-spin' : '']"
+                  :title="statusTitle(task)"
+                />
+                <span class="font-bold text-slate-800 dark:text-slate-200">{{ progressText(task) }}</span>
                 <span v-if="task.status === 'downloading' && task.speed > 0" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
                   {{ formatSpeed(task.speed) }}
-                </span>
-                <span
-                  v-if="task.status === 'completed'"
-                  class="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400"
-                >
-                  <CheckCircle2 class="h-3 w-3" /> 已完成
-                </span>
-                <span v-if="task.status === 'error'" class="text-[11px] font-semibold text-rose-500">
-                  {{ task.errorMessage ? '失败' : '错误' }}
                 </span>
               </div>
               <span class="text-[10px] text-slate-500 dark:text-slate-400">
@@ -249,44 +327,7 @@ async function copyHash(hash: string) {
               </span>
             </div>
 
-            <!-- 总大小未知：不定态进度 -->
-            <div
-              v-if="task.totalSize <= 0 || task.segments.length === 0"
-              class="relative h-3 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700/40 dark:bg-slate-800"
-              title="总大小未知（服务器未报告），显示已下载字节"
-            >
-              <div
-                class="h-full rounded-xs bg-sky-500/70 transition-all duration-300"
-                :class="task.status === 'downloading' ? 'animate-pulse' : ''"
-                :style="{ width: task.status === 'downloading' ? '40%' : '100%' }"
-              />
-            </div>
-            <!-- 已知大小：分段流管 -->
-            <div
-              v-else
-              class="flex h-3 w-full gap-[2px] overflow-hidden rounded-lg border border-slate-200 bg-slate-100 p-[2px] dark:border-slate-700/40 dark:bg-slate-800"
-            >
-              <div
-                v-for="seg in task.segments"
-                :key="seg.id"
-                class="relative h-full flex-1 overflow-hidden rounded-xs bg-slate-200/70 dark:bg-slate-700/40"
-                :title="`线程 #${seg.id}: ${Math.min(100, Math.floor((seg.downloadedBytes / ((seg.endByte - seg.startByte) || 1)) * 100))}% (${formatBytes(seg.downloadedBytes)})`"
-              >
-                <div
-                  class="h-full transition-all duration-300"
-                  :class="
-                    seg.downloadedBytes >= seg.endByte - seg.startByte
-                      ? 'bg-blue-600 dark:bg-blue-500'
-                      : seg.status === 'active'
-                        ? 'animate-pulse bg-sky-500 dark:bg-sky-400'
-                        : 'bg-transparent'
-                  "
-                  :style="{
-                    width: `${Math.min(1, seg.downloadedBytes / ((seg.endByte - seg.startByte) || 1)) * 100}%`,
-                  }"
-                />
-              </div>
-            </div>
+            <SegmentPipe :task="task" />
           </div>
 
           <!-- 右：行内操作 -->
@@ -401,7 +442,7 @@ async function copyHash(hash: string) {
         class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-slate-700 transition-colors hover:bg-blue-600 hover:text-white dark:text-slate-300"
         @click.stop="store.toggleTaskClash(ctxMenu.task); closeCtx()"
       >
-        <ShieldCheck class="h-3 w-3" /><span>{{ ctxMenu.task.useClash ? '切换为直连' : '切换为 Clash 代理' }}</span>
+        <LadderIcon class="h-3 w-3" /><span>{{ ctxMenu.task.useClash ? '切换为直连' : '切换为 Clash 代理' }}</span>
       </button>
     </div>
 

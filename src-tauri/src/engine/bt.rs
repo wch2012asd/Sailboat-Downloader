@@ -236,6 +236,28 @@ impl BtEngine {
         Ok(handle)
     }
 
+    /// 任务被移除时把种子从会话里摘掉（否则它会一直驻留，占监听端口与文件句柄）。
+    ///
+    /// 同一 info_hash 被多个任务添加时共用一个句柄：还有别的任务在用就只删自己的映射。
+    pub async fn remove(&self, task_id: &str, delete_files: bool) {
+        let handle = {
+            let Ok(mut map) = self.handles.lock() else {
+                return;
+            };
+            let Some(handle) = map.remove(task_id) else {
+                return;
+            };
+            if map.values().any(|o| o.id() == handle.id()) {
+                return;
+            }
+            handle
+        };
+        let _ = self
+            .session
+            .delete(librqbit::api::TorrentIdOrHash::Id(handle.id()), delete_files)
+            .await;
+    }
+
     /// 逐文件进度 + 逐 peer 统计（详情面板用；句柄不存在返回 None）。
     pub fn task_snapshot(&self, task_id: &str) -> Option<(Vec<BtFileRow>, Vec<BtPeerRow>)> {
         let handle = self.handles.lock().ok()?.get(task_id).cloned()?;
@@ -313,6 +335,9 @@ pub async fn run(
     }
 
     log_evt(&tx, LogLevel::Info, format!("BT 任务开始: {}", handle.name().unwrap_or_default()));
+    // 同一 info_hash 复用句柄时，上一次取消留下的暂停态会让新任务永远不动：
+    // 下面的循环只在「本次运行暂停过」时才恢复，所以先显式恢复一次
+    let _ = engine.session.unpause(&handle).await;
     let mut session_paused = false;
     loop {
         if !ctrl.wait_running().await {
@@ -410,6 +435,9 @@ mod tests {
 
     const SEED_PORT: u16 = 46123;
     const LEECH_PORT: u16 = 46124;
+    const RESEED_SEED_PORT: u16 = 46125;
+    const RESEED_LEECH_PORT: u16 = 46126;
+    const REMOVE_PORT: u16 = 46127;
 
     async fn make_engine(port: u16, dir: PathBuf) -> Arc<BtEngine> {
         BtEngine::new(dir, Some(port), false, false).await.unwrap()
@@ -625,5 +653,152 @@ mod tests {
         assert_eq!(got, payload, "BT 下载内容应与源一致");
         let _ = std::fs::remove_dir_all(&tmp);
         let _ = std::fs::remove_dir_all(&leech_dir);
+    }
+
+    /// 回归：取消会把会话里的句柄留在暂停态；同一 info_hash 重新开始时必须先解除，
+    /// 否则新任务永远停在 0%。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn it_bt_rerun_after_cancel_resumes_paused_handle() {
+        let tmp = std::env::temp_dir().join(format!("vdl-bt-{}-reseed", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let payload_name = "payload.bin";
+        let payload: Vec<u8> = (0..512 * 1024u32).map(|i| (i * 7 % 251) as u8).collect();
+        let payload_path = tmp.join(payload_name);
+        std::fs::write(&payload_path, &payload).unwrap();
+
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(4);
+        let created = librqbit::create_torrent(
+            &payload_path,
+            librqbit::CreateTorrentOptions {
+                name: Some(payload_name),
+                trackers: vec![],
+                piece_length: Some(16 * 1024),
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_file = tmp.join("payload.torrent");
+        std::fs::write(&torrent_file, created.as_bytes().unwrap()).unwrap();
+        let magnet = format!(
+            "magnet:?xt=urn:btih:{}&dn={payload_name}",
+            created.info_hash().as_string()
+        );
+
+        let seed_engine = make_engine(RESEED_SEED_PORT, tmp.clone()).await;
+        seed_engine
+            .add(
+                "seed",
+                &torrent_file.to_string_lossy(),
+                &tmp.to_string_lossy(),
+                vec![],
+                &[],
+            )
+            .await
+            .unwrap();
+
+        let leech_dir = std::env::temp_dir().join(format!("vdl-bt-{}-releech", std::process::id()));
+        let _ = std::fs::remove_dir_all(&leech_dir);
+        std::fs::create_dir_all(&leech_dir).unwrap();
+        let leech_engine = make_engine(RESEED_LEECH_PORT, leech_dir.clone()).await;
+        let peers = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, RESEED_SEED_PORT))];
+
+        // 复现取消留下的现场：同一 info_hash 先加入并初始化，再把句柄暂停
+        let stale = leech_engine
+            .add(
+                "leech",
+                &magnet,
+                &leech_dir.to_string_lossy(),
+                peers.clone(),
+                &[],
+            )
+            .await
+            .unwrap();
+        stale.wait_until_initialized().await.unwrap();
+        leech_engine.session.pause(&stale).await.unwrap();
+
+        let ctrl = TaskControl::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let spec = BtSpec {
+            task_id: "leech".into(),
+            source: magnet,
+            save_dir: leech_dir.to_string_lossy().into_owned(),
+            initial_peers: peers,
+            extra_trackers: Vec::new(),
+        };
+        let engine = leech_engine.clone();
+        let handle = tokio::spawn(async move {
+            let result = crate::engine::bt::run(engine, spec, ctrl.clone(), tx.clone()).await;
+            let reason = match &result {
+                Ok(()) => String::new(),
+                Err(TaskFail::Cancelled) => "已取消".into(),
+                Err(TaskFail::Failed(r)) => r.clone(),
+            };
+            let _ = tx.send(TaskEvent::Finished { ok: result.is_ok(), reason });
+        });
+
+        let (ok, reason, _events) = wait_finished(&mut rx, 60).await;
+        handle.abort();
+        assert!(ok, "取消后重新开始应能恢复下载: {reason}");
+        assert_eq!(std::fs::read(leech_dir.join(payload_name)).unwrap(), payload);
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::remove_dir_all(&leech_dir);
+    }
+
+    /// 回归：删除任务必须把种子从会话摘掉；同一种子被两个任务共用时只删自己的映射。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn it_remove_drops_torrent_from_session() {
+        let tmp = std::env::temp_dir().join(format!("vdl-bt-{}-remove", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let payload_path = tmp.join("payload.bin");
+        std::fs::write(&payload_path, vec![3u8; 64 * 1024]).unwrap();
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(2);
+        let created = librqbit::create_torrent(
+            &payload_path,
+            librqbit::CreateTorrentOptions {
+                name: Some("payload.bin"),
+                trackers: vec![],
+                piece_length: Some(16 * 1024),
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let torrent_file = tmp.join("payload.torrent");
+        std::fs::write(&torrent_file, created.as_bytes().unwrap()).unwrap();
+
+        let dir = std::env::temp_dir().join(format!("vdl-bt-{}-remove-out", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let engine = make_engine(REMOVE_PORT, dir.clone()).await;
+        let src = torrent_file.to_string_lossy().to_string();
+        let out = dir.to_string_lossy().to_string();
+
+        let a = engine.add("task-a", &src, &out, vec![], &[]).await.unwrap();
+        let b = engine.add("task-b", &src, &out, vec![], &[]).await.unwrap();
+        assert_eq!(a.id(), b.id(), "同一 info_hash 应共用句柄");
+
+        engine.remove("task-a", false).await;
+        assert!(engine.task_snapshot("task-a").is_none(), "自己的映射应删除");
+        assert!(
+            engine
+                .session
+                .get(librqbit::api::TorrentIdOrHash::Id(a.id()))
+                .is_some(),
+            "还有任务在用，种子应留在会话里"
+        );
+
+        engine.remove("task-b", false).await;
+        assert!(
+            engine
+                .session
+                .get(librqbit::api::TorrentIdOrHash::Id(b.id()))
+                .is_none(),
+            "最后一个任务删除后种子应从会话移除"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
