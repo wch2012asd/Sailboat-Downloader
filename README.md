@@ -19,7 +19,7 @@ npm run tauri build
 
 产物：
 
-- 安装包：`src-tauri/target/release/bundle/nsis/VortexDL_3.0.0-dev_x64-setup.exe`
+- 安装包：`src-tauri/target/release/bundle/nsis/VortexDL_3.0.0_x64-setup.exe`
 - 免安装 exe：`src-tauri/target/release/vortexdl.exe`
 
 **桌面端只能用 `npm run tauri build`，不要用 `cargo build --release`。** 直接 cargo 构建不会启用 `tauri/custom-protocol`，前端资源不会嵌进 exe，运行后窗口会一直连 `http://localhost:1420` 显示「localhost 拒绝连接」。`src-tauri/build.rs` 已加编译期守卫，用错命令会直接编译失败。

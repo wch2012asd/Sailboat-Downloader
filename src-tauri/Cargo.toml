@@ -1,6 +1,6 @@
 [package]
 name = "vortexdl"
-version = "3.0.0-dev"
+version = "3.0.0"
 description = "极涌 VortexDL——通用多协议下载引擎"
 edition = "2021"
 
