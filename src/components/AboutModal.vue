@@ -29,7 +29,7 @@ const version = __APP_VERSION__;
 
         <div class="group relative mb-3">
           <div class="h-20 w-20 overflow-hidden rounded-xl shadow-xl ring-1 ring-slate-900/10 transition-transform duration-300 group-hover:scale-105 dark:ring-white/10">
-            <img src="/vortex-icon.png" alt="极涌 VortexDL 图标" class="h-full w-full object-cover" />
+            <img src="/sailboat-icon.png" alt="帆船 Sailboat 图标" class="h-full w-full object-cover" />
           </div>
           <div class="absolute -bottom-1 -right-1 rounded-md bg-blue-600 p-1 text-white shadow-md">
             <Zap class="h-3 w-3 fill-current" />
@@ -37,7 +37,7 @@ const version = __APP_VERSION__;
         </div>
 
         <h2 class="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
-          <span>极涌 VortexDL</span>
+          <span>帆船 Sailboat</span>
           <span class="rounded bg-blue-100 px-2 py-0.5 font-mono text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
             v{{ version }} (x64)
           </span>
@@ -56,7 +56,7 @@ const version = __APP_VERSION__;
           <div class="space-y-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
             <div>
               <strong class="text-slate-800 dark:text-slate-200">多通道引擎：</strong>
-              Rust 原生内核（VortexCore）——HTTP(S) 多连接分片 + 多源镜像聚合动态调度 + BT/磁力（librqbit，DHT/UPnP），断点续传按源校验 ETag，30 秒失速自动判中断重试。
+              Rust 原生内核（SailboatCore）——HTTP(S) 多连接分片 + 多源镜像聚合动态调度 + BT/磁力（librqbit，DHT/UPnP），断点续传按源校验 ETag，30 秒失速自动判中断重试。
             </div>
             <div>
               <strong class="text-slate-800 dark:text-slate-200">GitHub 加速通道：</strong>
@@ -73,7 +73,7 @@ const version = __APP_VERSION__;
           <div class="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
             <div class="mb-1 flex items-center justify-center text-blue-600 dark:text-blue-400"><Cpu class="h-4 w-4" /></div>
             <div class="text-[10px] text-slate-400">内核引擎</div>
-            <div class="mt-0.5 font-mono font-semibold text-slate-800 dark:text-slate-200">VortexCore (Rust)</div>
+            <div class="mt-0.5 font-mono font-semibold text-slate-800 dark:text-slate-200">SailboatCore (Rust)</div>
           </div>
           <div class="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
             <div class="mb-1 flex items-center justify-center text-teal-600 dark:text-teal-400"><Layers class="h-4 w-4" /></div>

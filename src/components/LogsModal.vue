@@ -41,7 +41,7 @@ async function exportLogs() {
     const { save } = await import('@tauri-apps/plugin-dialog');
     const path = await save({
       title: '导出运行日志',
-      defaultPath: 'vortexdl-log.log',
+      defaultPath: 'sailboat-log.log',
       filters: [{ name: '日志', extensions: ['log', 'txt'] }],
     });
     if (!path) return;
@@ -149,7 +149,7 @@ async function exportLogs() {
       <div
         class="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-2.5 text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900/80"
       >
-        <span>VortexCore Engine · Rust + tokio 多线程内核</span>
+        <span>SailboatCore Engine · Rust + tokio 多线程内核</span>
         <button
           class="cursor-pointer rounded px-4 py-1 text-xs text-slate-600 transition-colors hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
           @click="emit('close')"

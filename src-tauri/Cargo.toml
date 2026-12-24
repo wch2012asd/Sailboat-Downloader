@@ -1,11 +1,11 @@
 [package]
-name = "vortexdl"
+name = "sailboat-downloader"
 version = "3.0.0"
-description = "极涌 VortexDL——通用多协议下载引擎"
+description = "帆船 Sailboat Downloader——通用多协议下载引擎"
 edition = "2021"
 
 [lib]
-name = "vortexdl_lib"
+name = "sailboat_downloader_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 # release 构建必须启用（cargo build --release --features custom-protocol）：

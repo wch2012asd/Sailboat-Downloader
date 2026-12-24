@@ -15,7 +15,7 @@ document.addEventListener(
 );
 
 chrome.runtime.onMessage.addListener((msg) => {
-  if (!msg || msg.type !== 'vortexdl-grab-blob') return;
+  if (!msg || msg.type !== 'sailboat-grab-blob') return;
   grab(msg.token, msg.url);
 });
 
@@ -33,17 +33,17 @@ async function grab(token, url) {
     let index = 0;
     for (let i = 0; i < buf.length; i += CHUNK, index++) {
       await chrome.runtime.sendMessage({
-        type: 'vortexdl-blob-part',
+        type: 'sailboat-blob-part',
         token,
         index,
         data: toBase64(buf.subarray(i, i + CHUNK)),
       });
     }
-    await chrome.runtime.sendMessage({ type: 'vortexdl-blob-done', token, name });
+    await chrome.runtime.sendMessage({ type: 'sailboat-blob-done', token, name });
   } catch (e) {
     chrome.runtime
       .sendMessage({
-        type: 'vortexdl-blob-error',
+        type: 'sailboat-blob-error',
         token,
         error: String((e && e.message) || e),
       })

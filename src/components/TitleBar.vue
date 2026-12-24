@@ -80,14 +80,14 @@ function exec(fn: () => void) {
     <div class="flex items-center gap-3">
       <button
         class="group flex cursor-pointer items-center gap-2 text-left"
-        title="关于 极涌 VortexDL"
+        title="关于 帆船 Sailboat"
         @click="emit('openAbout')"
       >
-        <img src="/vortex-icon.png" alt="VortexDL" class="h-4 w-4 rounded-xs object-cover shadow-xs transition-transform group-hover:scale-110" />
+        <img src="/sailboat-icon.png" alt="Sailboat" class="h-4 w-4 rounded-xs object-cover shadow-xs transition-transform group-hover:scale-110" />
         <span
           class="text-xs font-bold tracking-tight text-slate-900 transition-colors group-hover:text-blue-600 dark:text-white dark:group-hover:text-sky-400"
         >
-          极涌 VortexDL
+          帆船 Sailboat
         </span>
       </button>
 
@@ -178,7 +178,7 @@ function exec(fn: () => void) {
             v-if="activeMenu === 'help'"
             class="absolute left-0 top-8 z-50 w-44 animate-in rounded-lg border border-slate-200 bg-white/95 py-1 text-xs shadow-xl backdrop-blur-xl duration-100 dark:border-slate-700/80 dark:bg-slate-900/95"
           >
-            <button class="menu-item" @click="exec(() => emit('openAbout'))">关于 极涌 VortexDL...</button>
+            <button class="menu-item" @click="exec(() => emit('openAbout'))">关于 帆船 Sailboat...</button>
           </div>
         </div>
       </nav>

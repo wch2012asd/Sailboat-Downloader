@@ -8,7 +8,7 @@
 //! - `downloader`：C3 阶段按 tokio async 重写后接入（v2 版本作移植规范）
 
 /// HTTP 客户端统一 UA（原 v2 `downloader::USER_AGENT`；测速与下载共用）。
-pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VortexDL/3.0";
+pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sailboat/3.0";
 
 pub mod classify;
 pub mod config;

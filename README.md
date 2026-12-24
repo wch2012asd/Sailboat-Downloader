@@ -1,114 +1,71 @@
-# 极涌 VortexDL
+# 帆船 Sailboat Downloader
 
-通过 Clash 本地代理、镜像节点或直连通道，加速下载 GitHub 资源与任意 http(s) 直链文件（官网安装包、CDN 文件等）的 Windows 桌面工具（GitHub 加速下载器）。
+面向 Windows 10 / 11 的多协议桌面下载器，基于 Tauri 2 + Vue 3 + Rust。当前正式版 **v3.0.0**。
 
-**当前正式版：[v2.1.0](../../releases)（Rust + egui）**，源码位于 [`v2/`](v2/)。v1.0（Python）已归档至 [`legacy/`](legacy/)，仅作回退保留。v3（Tauri 2 + Vue 3）正在开发中，源码在仓库根目录，尚未发布。
+## 功能
 
-## v3（开发中）
+- **任意 HTTP(S) 直链**：GitHub Release 资产、Raw 文件、blob 页、仓库压缩包自动识别；外部直链自动提取文件名
+- **加速通道**：Clash 本地代理、GHProxy、KKGitHub、Moeyy 镜像与官方直连五通道，支持自动测速与切换；需确认许可的站点自动确认
+- **多线程与断点续传**：多源镜像聚合、分块并行下载、30 秒失速重试；分段残留 `.part` + `.vdl.json`（兼容读取 v2 `.ghdl.json`）
+- **BT / 磁力**：librqbit 引擎，支持 DHT、UPnP、`.torrent` 与上传限速
+- **限速与任务控制**：全局 / 单任务下载限速、分块线程数、同时下载任务数上限；暂停、恢复、取消、重启、删除
+- **浏览器下载接管**：MV3 扩展（[`browser-extension/`](browser-extension/)）接管普通直链与 ChatGPT 页面 blob 下载；接管前弹窗确认，可交还浏览器；需要登录态的链接自动放行；桌面端未运行时通过 Native Messaging 或 `sailboat://` 拉起
+- **桌面体验**：按文件类型分目录保存、完成提示音、完成后自动打开目录、深浅色主题、托盘常驻、悬浮小控件、任务详情抽屉（分段 / Peer / 镜像源）、运行日志查看与导出、全局搜索（Ctrl+F）、开机自启、单实例
+- **配置迁移**：支持导入 v2 的 `config.json` 历史记录与设置
 
-Tauri 2 + Vue 3 桌面端，Rust 异步内核。相对 v2 新增：多源镜像聚合、全局/任务级限速、并发上限、BT（磁力 / `.torrent`）、浏览器下载接管、托盘常驻与悬浮小工具、日志查看。
+## 安装
 
-### 构建与运行
+从 GitHub Releases 下载安装包：
 
-需要 Node.js 与 Rust 工具链（rustup 1.85+）：
+- NSIS 安装程序：`Sailboat Downloader_<version>_x64-setup.exe`
+- MSI 安装包：`Sailboat Downloader_<version>_x64_en-US.msi`
+
+默认安装到系统 `Program Files` 目录（per-machine，需要管理员权限），安装后创建桌面与开始菜单快捷方式，并注册 `sailboat://` 协议。
+
+## 构建与运行
+
+需要 Node.js、Rust 工具链（rustup 1.85+）及 Windows C++ 构建工具：
 
 ```bat
 npm install
+npm run tauri dev
 npm run tauri build
 ```
 
-产物：
+构建产物：
 
-- 安装包：`src-tauri/target/release/bundle/nsis/VortexDL_3.0.0_x64-setup.exe`
-- 免安装 exe：`src-tauri/target/release/vortexdl.exe`
+- MSI：`src-tauri/target/release/bundle/msi/Sailboat Downloader_<version>_x64_en-US.msi`
+- NSIS：`src-tauri/target/release/bundle/nsis/Sailboat Downloader_<version>_x64-setup.exe`
+- 免安装 exe：`src-tauri/target/release/sailboat-downloader.exe`
 
-**桌面端只能用 `npm run tauri build`，不要用 `cargo build --release`。** 直接 cargo 构建不会启用 `tauri/custom-protocol`，前端资源不会嵌进 exe，运行后窗口会一直连 `http://localhost:1420` 显示「localhost 拒绝连接」。`src-tauri/build.rs` 已加编译期守卫，用错命令会直接编译失败。
+**桌面端只能使用 Tauri CLI 构建，严禁 `cargo build` / `cargo build --release`。** 直接 cargo 构建不会启用 `tauri/custom-protocol`，前端资源不会嵌入 exe，运行后界面会去连 `http://localhost:1420` 并显示「localhost 拒绝连接」。`src-tauri/build.rs` 已加入编译期守卫，用错命令会直接编译失败。
 
-只要 exe 不出安装包：`npm run tauri build -- --no-bundle`。开发调试：`npm run tauri dev`。
+- 只要 exe 不出安装包：`npm run tauri build -- --no-bundle`
+- 命令行冒烟下载：`sailboat-downloader.exe --headless <url> [输出路径]`
 
-### 浏览器下载接管
+## 浏览器下载接管
 
-[`browser-extension/`](browser-extension/) 是 MV3 扩展，把浏览器的新下载转交给桌面端多线程引擎。
+桌面端「设置 → BitTorrent / P2P」中有「安装浏览器插件」：会把内嵌扩展释放到 `%APPDATA%\app.sailboat.downloader.desktop\browser-extension`，预登记 Native Messaging 宿主，并打开 Chrome / Edge 扩展管理页。开启「开发者模式」→「加载已解压的扩展程序」选择该目录，再打开扩展「选项」粘贴接管 Token 即可（Token 在安装时已复制到剪贴板）。也可以直接加载仓库中的 [`browser-extension/`](browser-extension/) 目录。
 
-1. Chrome / Edge → 扩展管理 → 开启「开发者模式」→「加载已解压的扩展程序」→ 选择 `browser-extension/`。
-2. 打开扩展选项页，填入端口（默认 `24556`）与 Token（桌面端「设置 → 浏览器下载接管」里复制）。
-3. Edge 还需在扩展详情页的「站点访问权限」中允许 `http://127.0.0.1/*`，否则转发会被浏览器拦截。
+Edge 需要在扩展详情页的「站点访问权限」中允许 `http://127.0.0.1/*`（建议允许所有站点，用于判断链接是否需要登录态）。完整说明见 [`browser-extension/README.md`](browser-extension/README.md)。
 
-流程：浏览器产生新下载 → 桌面端弹出「新建任务」确认 → 选「立即下载」则转交并清掉浏览器副本，选「使用浏览器下载」则把下载交还浏览器（期间浏览器那份保持暂停，不会丢文件）。桌面端未运行时，扩展会用 `vortexdl://` 协议把它拉起来再重试。
+## 数据目录
 
-### v3 目录
-
-```
-src/                Vue 3 前端（stores / components / lib）
-src-tauri/          Rust 内核与 Tauri 应用（engine / store / commands）
-browser-extension/  浏览器下载接管扩展（MV3）
-```
-
-## 功能（v2）
-
-- **任意直链下载**：不只 GitHub——官网安装包、CDN 文件等 http(s) 直链均可下载；GitHub 链接自动识别 Release 资产包 / Raw 文件 / blob 文件页 / 仓库压缩包 / 仓库主页，外部直链自动提取文件名
-- **许可门槛站点自动确认**：SEGGER 等需勾选许可条款的下载链接，自动提交确认后获取真实文件
-- **5 条加速通道**：Clash 本地代理、GHProxy 镜像、KKGitHub 节点、Moeyy 加速源、官方直连，点击切换并自动测速；镜像通道仅加速 GitHub 链接，外部直链自动降级为本地代理或直连
-- **多线程分段下载**：大文件自动分 8 段并行（可配 4~32），支持跨重启断点续传（`.part` 分段文件）
-- **断点续传 + 自动重试**：连接中断后从已下载位置自动续传（最多 7 次），30 秒无响应自动判中断重试，已完整的文件不会重复下载
-- **预估大小 / 实时速度 / 剩余时间 / 速度波动曲线**
-- **任务记录**：最近 30 次下载的本地历史
-- **运行日志**：级别着色（INFO/SUCCESS/WARN/ERROR/PROXY）、关键字搜索、级别过滤、复制、导出
-- **深浅色主题**、**剪贴板自动监测**、**下载完成提示音**、**单实例运行**
-- **配置持久化**：兼容 v1 的 config.json
-- 单文件 EXE（约 8.7 MB，免安装）
-
-## 使用（v2）
-
-需要 Rust 工具链（rustup 安装 1.85+）：
-
-```bat
-cd v2
-cargo build --release
-target\release\VortexDL.exe
-```
-
-国内网络若依赖拉取失败：项目已内置 rsproxy 镜像配置（`v2/.cargo/config.toml`，海外环境可删）；仍失败时给 cargo 挂上本地代理环境变量（如 Clash）`set HTTPS_PROXY=http://127.0.0.1:7897` 后重试。
-
-## 配置文件
-
-程序同目录下的 `config.json`（首次修改设置后自动生成），v1/v2 通用：
-
-```json
-{
-  "proxy_port": 7897,
-  "save_dir": "D:/Downloads",
-  "engine": "clash",
-  "auto_open": false,
-  "history": [],
-  "segments": 8
-}
-```
-
-| 字段 | 说明 |
-|---|---|
-| `proxy_port` | Clash 混合端口，也可在界面中自动检测 |
-| `save_dir` | 默认保存目录 |
-| `engine` | 加速通道：`clash` / `ghproxy` / `kkgithub` / `moeyy` / `direct` |
-| `auto_open` | 下载完成后自动打开文件目录 |
-| `history` | 任务记录（最多 30 条） |
-| `segments` | 分段下载并发数 |
-| `theme_dark` / `auto_clipboard` / `sound_enabled` / `timeout_seconds` | v2 新增偏好项 |
+- 任务与设置：`%APPDATA%\app.sailboat.downloader.desktop\sailboat.db`（SQLite）
+- 日志：`%APPDATA%\app.sailboat.downloader.desktop\logs\YYYY-MM-DD\`（`engine.log`、`torrent-engine.log`、`takeover.log`、`panic.log`）
+- 浏览器接管扩展：`%APPDATA%\app.sailboat.downloader.desktop\browser-extension\`
+- Native Messaging 宿主清单：`%APPDATA%\app.sailboat.downloader.desktop\com.sailboat.downloader.host.json`
+- WebView2 缓存：`%LOCALAPPDATA%\app.sailboat.downloader.desktop\EBWebView\`
 
 ## 项目结构
 
+```text
+src/                Vue 3 前端（Pinia store、组件、IPC 桥接）
+src-tauri/          Tauri 2 + Rust 内核（下载引擎、BT、任务管理、存储、接管）
+browser-extension/  浏览器下载接管扩展（Manifest V3）
+docs/               本地文档与旧版资料归档（不入库）
+release/            已入库的发布安装包（当前为 3.0.0）
 ```
-v2/                 v2.x 正式版（Rust + egui）
-  src/core/         与界面无关的核心库（解析/通道/代理/下载器/配置）
-  src/ui/           主题、矢量图标与通用组件
-  src/app.rs        界面状态机与各卡片
-  src/events.rs     界面与后台线程的事件契约
-legacy/             v1.0（Python）归档，仅作回退保留
-  main.py           v1 界面与主程序
-  build.py          v1 PyInstaller 打包脚本
-```
-
-v1 回退方式：`cd legacy` 后按原方式运行（需 Python 3.10+ 与依赖安装，见 `legacy/requirements.txt`）。
 
 ## 许可证
 

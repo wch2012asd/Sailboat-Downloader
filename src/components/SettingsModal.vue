@@ -545,7 +545,7 @@ async function copyExtDir() {
                 </div>
               </div>
               <p class="text-[10px] leading-relaxed text-slate-400">
-                启用后，配套浏览器扩展（点下方「安装浏览器插件」按引导加载）会把浏览器新下载自动转交 VortexDL。
+                启用后，配套浏览器扩展（点下方「安装浏览器插件」按引导加载）会把浏览器新下载自动转交 帆船 Sailboat。
               </p>
               <div class="space-y-1.5 border-t border-slate-200 pt-2 dark:border-slate-700">
                 <div class="flex items-center gap-2">

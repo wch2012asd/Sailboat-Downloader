@@ -3,7 +3,7 @@
 //! 配套浏览器扩展（browser-extension/）监听浏览器下载并转发到这里；
 //! 接口每请求读取设置（启用开关/token 即时生效），监听端口改动需重启应用。
 //! 软件未运行时扩展需要先把它拉起来：首选 Native Messaging 宿主
-//! （见 [`learn_extension_id`]，扩展在后台静默拉起），`vortexdl://` 协议作兜底
+//! （见 [`learn_extension_id`]，扩展在后台静默拉起），`sailboat://` 协议作兜底
 //! （见 [`register_wake_protocol`]）。
 //!
 //! 转发只是「弹窗等用户确认」：浏览器那份下载由扩展保持暂停，等用户决定
@@ -65,7 +65,7 @@ fn register_pending() -> String {
     id
 }
 
-/// 用户在「新建任务」里做了决定："takeover" 由 VortexDL 接管，"browser" 交还浏览器下载，
+/// 用户在「新建任务」里做了决定："takeover" 由 帆船 Sailboat 接管，"browser" 交还浏览器下载，
 /// "cancel" 两边都不下（连同浏览器那份一起取消）。
 pub fn resolve(id: &str, decision: &str) {
     let decision = match decision {
@@ -111,7 +111,7 @@ pub async fn ensure_token(state: &Arc<AppState>) -> String {
     t
 }
 
-/// 注册 `vortexdl://` 协议（HKCU\Software\Classes\vortexdl），供扩展在软件未运行时拉起本程序。
+/// 注册 `sailboat://` 协议（HKCU\Software\Classes\sailboat），供扩展在软件未运行时拉起本程序。
 ///
 /// 每次启动都按当前 exe 重写：便携版换了目录、卸载残留的旧路径都会在下次启动被纠正。
 /// 写入失败一律静默：协议只是拉起手段，不能影响启动。
@@ -123,22 +123,22 @@ pub fn register_wake_protocol() {
         return;
     };
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let Ok((key, _)) = hkcu.create_subkey(r"Software\Classes\vortexdl") else {
+    let Ok((key, _)) = hkcu.create_subkey(r"Software\Classes\sailboat") else {
         return;
     };
-    let _ = key.set_value("", &"URL:VortexDL Protocol");
+    let _ = key.set_value("", &"URL:Sailboat Protocol");
     let _ = key.set_value("URL Protocol", &"");
-    if let Ok((icon, _)) = hkcu.create_subkey(r"Software\Classes\vortexdl\DefaultIcon") {
+    if let Ok((icon, _)) = hkcu.create_subkey(r"Software\Classes\sailboat\DefaultIcon") {
         let _ = icon.set_value("", &format!("\"{}\",0", exe.display()));
     }
-    let Ok((cmd, _)) = hkcu.create_subkey(r"Software\Classes\vortexdl\shell\open\command") else {
+    let Ok((cmd, _)) = hkcu.create_subkey(r"Software\Classes\sailboat\shell\open\command") else {
         return;
     };
     let _ = cmd.set_value("", &format!("\"{}\" \"%1\"", exe.display()));
 }
 
 /// Native Messaging 宿主名：扩展 `sendNativeMessage` 与注册表键名都用它。
-const NATIVE_HOST: &str = "com.vortexdl.host";
+const NATIVE_HOST: &str = "com.sailboat.downloader.host";
 
 /// 最近登记过的扩展 ID：状态轮询每秒都带同一个 ID，命中缓存就不再写库/写注册表。
 static REGISTERED_EXT: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
@@ -159,7 +159,7 @@ fn write_native_host(manifest_path: &Path, exe: &Path, ext_id: &str) -> bool {
 
     let manifest = serde_json::json!({
         "name": NATIVE_HOST,
-        "description": "VortexDL wake host",
+        "description": "Sailboat Downloader wake host",
         "path": exe.to_string_lossy(),
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{ext_id}/")],

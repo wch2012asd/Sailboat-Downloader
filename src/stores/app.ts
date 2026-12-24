@@ -216,7 +216,7 @@ export const useAppStore = defineStore('app', {
     async init() {
       if (this.initialized) return;
       this.initialized = true;
-      this.addLog('极涌 VortexDL 多线程下载引擎内核初始化完成', 'info');
+      this.addLog('帆船 Sailboat 多线程下载引擎内核初始化完成', 'info');
       if (isTauri) {
         await this.restoreLogs();
         await this.loadFromBackend();

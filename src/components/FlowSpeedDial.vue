@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 流速中枢仪表台 Vortex Pulse：环形测速仪 / 带宽波动波形 / 通道健康度 / 主控按钮群
+// 流速中枢仪表台 Sailboat Pulse：环形测速仪 / 带宽波动波形 / 通道健康度 / 主控按钮群
 // 「自定义中枢模块」抽屉按决议顺延 P1；本次会话统计默认关闭
 import { computed } from 'vue';
 import { Activity, ArrowDown, ArrowUp, Clock, Cpu, Gauge, Pause, Play, Plus } from 'lucide-vue-next';
@@ -77,7 +77,7 @@ const sessionAvg = computed(() => {
     <div class="mb-2 flex items-center justify-between">
       <div class="flex items-center gap-2">
         <span class="text-[11px] font-bold uppercase tracking-wide text-slate-800 dark:text-slate-300">流速中枢仪表台</span>
-        <span class="font-mono text-[10px] text-slate-400 dark:text-slate-500">Vortex Pulse</span>
+        <span class="font-mono text-[10px] text-slate-400 dark:text-slate-500">Sailboat Pulse</span>
       </div>
     </div>
 

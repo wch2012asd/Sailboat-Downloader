@@ -37,7 +37,7 @@ document.getElementById('test').addEventListener('click', async () => {
     });
     const data = await r.json().catch(() => ({}));
     if (r.status === 403) {
-      out.textContent = '✗ Token 不符（已自动保存当前输入，请确认与 VortexDL 设置一致）';
+      out.textContent = '✗ Token 不符（已自动保存当前输入，请确认与 帆船 Sailboat 设置一致）';
       out.style.color = '#dc2626';
     } else if (data.ok === false && data.error) {
       out.textContent = '✓ 连接成功（测试未带 url：' + data.error + '）';
@@ -47,7 +47,7 @@ document.getElementById('test').addEventListener('click', async () => {
       out.style.color = '#dc2626';
     }
   } catch (e) {
-    out.textContent = '✗ 无法连接 127.0.0.1:' + port + '（VortexDL 未运行？站点访问开关未开？）';
+    out.textContent = '✗ 无法连接 127.0.0.1:' + port + '（帆船 Sailboat 未运行？站点访问开关未开？）';
     out.style.color = '#dc2626';
   }
 });

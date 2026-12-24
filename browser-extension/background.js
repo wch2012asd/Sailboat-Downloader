@@ -1,11 +1,11 @@
-// 监听浏览器所有下载 → 转交本机 VortexDL。
+// 监听浏览器所有下载 → 转交本机 帆船 Sailboat。
 // MV3 要求：事件监听必须在 Service Worker 顶层同步注册（不能放在异步回调里，
 // 否则 SW 休眠唤醒时会漏掉事件）。
 const DEFAULTS = { port: 24556, token: '' };
 // 桌面端未运行时连不上本地接口：优先经 Native Messaging 宿主静默拉起；
 // 宿主尚未登记（旧安装/首次）时回退自定义协议标签页，再轮询等它把监听端口起来
-const NATIVE_HOST = 'com.vortexdl.host';
-const WAKE_URL = 'vortexdl://wake';
+const NATIVE_HOST = 'com.sailboat.downloader.host';
+const WAKE_URL = 'sailboat://wake';
 const WAKE_INTERVAL_MS = 500;
 const WAKE_TIMEOUT_MS = 20000;
 // 桌面端弹窗等用户确认：期间浏览器那份保持暂停，轮询到决定再取消或恢复
@@ -222,7 +222,7 @@ async function probeStatus(url, method) {
 }
 
 // 拉起桌面端；走 Native Messaging 成功返回 null（没开标签页），否则回退协议标签页并返回其 id。
-// 协议标签页不能立刻关：系统「是否打开 VortexDL」确认框还挂在这次导航上，
+// 协议标签页不能立刻关：系统「是否打开 帆船 Sailboat」确认框还挂在这次导航上，
 // 关早了会把确认框一起关掉，软件就起不来（调用方在轮询结束后才关）。
 async function wakeApp() {
   if (await wakeNative()) return null;
@@ -274,7 +274,7 @@ function grabBlobFromTab(item) {
     }, 120000);
     pendingBlobs.set(token, { parts: [], timer, resolve, reject });
     chrome.tabs
-      .sendMessage(item.tabId, { type: 'vortexdl-grab-blob', token, url: item.url })
+      .sendMessage(item.tabId, { type: 'sailboat-grab-blob', token, url: item.url })
       .catch((e) => {
         clearTimeout(timer);
         pendingBlobs.delete(token);
@@ -287,13 +287,13 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || typeof msg.token !== 'string') return;
   const st = pendingBlobs.get(msg.token);
   if (!st) return;
-  if (msg.type === 'vortexdl-blob-part') {
+  if (msg.type === 'sailboat-blob-part') {
     st.parts[msg.index] = msg.data;
-  } else if (msg.type === 'vortexdl-blob-done') {
+  } else if (msg.type === 'sailboat-blob-done') {
     clearTimeout(st.timer);
     pendingBlobs.delete(msg.token);
     st.resolve({ parts: st.parts, name: msg.name || '' });
-  } else if (msg.type === 'vortexdl-blob-error') {
+  } else if (msg.type === 'sailboat-blob-error') {
     clearTimeout(st.timer);
     pendingBlobs.delete(msg.token);
     st.reject(new Error(msg.error || '读取 blob 失败'));

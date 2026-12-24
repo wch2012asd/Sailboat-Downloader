@@ -1,4 +1,4 @@
-//! 极涌 VortexDL v3 应用库：插件注册、命令挂载与 IPC 契约（阶段 C8）。
+//! 帆船 Sailboat v3 应用库：插件注册、命令挂载与 IPC 契约（阶段 C8）。
 //!
 //! IPC 面向前端（Vue）：
 //! - Commands（`commands` 模块）：任务增删查/暂停/恢复/取消、设置读写、事件订阅、v2 配置导入
@@ -33,7 +33,7 @@ impl AppState {
     /// 打开数据目录（创建子目录与数据库），v2 迁移由前端按需调 [`commands::import_v2_config`]。
     pub async fn open(data_dir: &Path) -> anyhow::Result<Arc<Self>> {
         std::fs::create_dir_all(data_dir)?;
-        let store = Store::open(&data_dir.join("vortexdl.db")).await?;
+        let store = Store::open(&data_dir.join("sailboat.db")).await?;
         store.reset_stale_downloading().await?;
         // 并行上限取设置（默认 3；设置页可运行时调整）
         let max_parallel = store
@@ -442,8 +442,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
     let exit_item = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &exit_item])?;
-    let mut builder = TrayIconBuilder::with_id("vortexdl-tray")
-        .tooltip("极涌 VortexDL")
+    let mut builder = TrayIconBuilder::with_id("sailboat-tray")
+        .tooltip("帆船 Sailboat")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -902,5 +902,5 @@ pub fn run() {
             commands::open_browser_extension_dir,
         ])
         .run(tauri::generate_context!())
-        .expect("VortexDL 启动失败");
+        .expect("Sailboat 启动失败");
 }

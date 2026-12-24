@@ -740,7 +740,7 @@ pub async fn save_text_file(path: String, content: String) -> Result<(), String>
     tokio::fs::write(&path, content).await.map_err(|e| e.to_string())
 }
 
-/// 用户在「新建任务」里对浏览器接管做了决定：takeover 由 VortexDL 接管，
+/// 用户在「新建任务」里对浏览器接管做了决定：takeover 由 帆船 Sailboat 接管，
 /// browser 交还浏览器下载，cancel 两边都不下（扩展据此取消或恢复浏览器那份）。
 #[tauri::command]
 pub fn resolve_takeover(id: String, decision: String) {
