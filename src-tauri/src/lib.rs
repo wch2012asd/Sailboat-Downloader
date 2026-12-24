@@ -130,8 +130,56 @@ pub fn default_settings() -> std::collections::HashMap<String, String> {
     m
 }
 
-// ────────────────────────── headless 冒烟 ──────────────────────────
+// ────────────────────────── Native Messaging 拉起桩 ──────────────────────────
 
+/// 浏览器按 Native Messaging 宿主启动时的拉起桩（main.rs 在首个参数为
+/// `chrome-extension://...` 时调用）。
+///
+/// 宿主进程由浏览器用管道管理生命周期，界面不能挂在它下面：读掉一条消息后
+/// 把真正的界面作为独立进程拉起（不带参数、断开全部标准流），回一条
+/// `{"ok":true}` 再退出。软件已在运行时，新进程会被单实例插件拦下并唤起已有窗口。
+pub fn run_native_wake_host() {
+    use std::io::{Read, Write};
+    let mut len_buf = [0u8; 4];
+    let _ = std::io::stdin().read_exact(&mut len_buf);
+    detach_std_handles();
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+    let reply = br#"{"ok":true}"#;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(&(reply.len() as u32).to_le_bytes());
+    let _ = out.write_all(reply);
+    let _ = out.flush();
+}
+
+/// 把本进程的标准流句柄标成不可继承：否则拉起的界面会继承浏览器的管道写端，
+/// 宿主退出后管道仍不关闭，浏览器就一直读不到 EOF。
+fn detach_std_handles() {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetHandleInformation(hobject: *mut std::ffi::c_void, dwmask: u32, dwflags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    for h in [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ] {
+        if !h.is_null() {
+            unsafe {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+// ────────────────────────── headless 冒烟 ──────────────────────────
 /// `--headless` 阻塞包装（main.rs 调用；内部起多线程运行时）。
 pub fn run_smoke_headless_block(url: String, out: Option<PathBuf>) -> i32 {
     match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
@@ -849,6 +897,9 @@ pub fn run() {
             commands::read_log_tail,
             commands::save_text_file,
             commands::resolve_takeover,
+            commands::takeover_ui_ready,
+            commands::install_browser_extension,
+            commands::open_browser_extension_dir,
         ])
         .run(tauri::generate_context!())
         .expect("VortexDL 启动失败");

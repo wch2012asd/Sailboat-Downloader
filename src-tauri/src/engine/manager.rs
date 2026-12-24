@@ -382,8 +382,7 @@ async fn forward_events(
     while let Some(ev) = rx.recv().await {
         match ev {
             TaskEvent::Finished { ok, reason } => {
-                outcome = (ok, reason.clone());
-                let _ = events.send((id.clone(), TaskEvent::Finished { ok, reason }));
+                outcome = (ok, reason);
                 break;
             }
             TaskEvent::Progress(p) => {
@@ -543,9 +542,12 @@ impl TaskManager {
                 } else if ok {
                     self.set_status(&id, TaskStatus::Completed, None).await;
                 } else {
-                    let err = if reason.is_empty() { "下载失败".to_string() } else { reason };
+                    let err = if reason.is_empty() { "下载失败".to_string() } else { reason.clone() };
                     self.set_status(&id, TaskStatus::Failed, Some(&err)).await;
                 }
+                // 收尾广播必须在终态落库之后：前端收到 Finished 会立刻 list_tasks 刷新，
+                // 提前广播会读到未写入的旧状态（downloading），把界面永久停在 100%
+                let _ = self.events.send((id.clone(), TaskEvent::Finished { ok, reason }));
                 self.fill().await;
             }
         }
@@ -763,6 +765,31 @@ mod tests {
             let got = std::fs::read(save_path_of(&t.save_dir, &t.name)).unwrap();
             assert_eq!(got, body, "任务 {i} 内容一致");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 回归：Finished 广播必须晚于终态落库——前端收到它会立刻 list_tasks 刷新，
+    /// 若先广播再落库，界面会读到 downloading 并永久卡在 100%。
+    #[tokio::test]
+    async fn finished_broadcast_sees_final_status_in_db() {
+        let store = Store::open_memory().await.unwrap();
+        let body = vec![7u8; 16 * 1024];
+        let url = serve_counting(2, body, false, 5, Arc::new(AtomicUsize::new(0))).await;
+        let dir = work_dir("finished-order");
+        let mgr = mgr(store.clone(), 1);
+        let mut rx = mgr.subscribe();
+        let id = mgr.enqueue(task_of("order.bin", url, &dir)).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let step = tokio::time::timeout_at(deadline, rx.recv()).await.expect("等待任务结束超时");
+            if let Ok((tid, TaskEvent::Finished { .. })) = step {
+                if tid == id {
+                    break;
+                }
+            }
+        }
+        let rec = store.get_task(&id).await.unwrap().unwrap();
+        assert_eq!(rec.status, TaskStatus::Completed, "Finished 广播时库里应已是终态");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

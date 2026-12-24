@@ -28,6 +28,7 @@ serde_json = "1"
 # 否则 Range/断点续传的偏移语义会被破坏（沿用 v2 约束）。TLS 用系统证书库，兼容企业代理。
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "default-tls"] }
 winreg = "0.52"
+sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
 # 运行时查询为主（免 offline prepare 工作流）；macros 仅为 FromRow 派生

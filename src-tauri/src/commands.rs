@@ -740,9 +740,39 @@ pub async fn save_text_file(path: String, content: String) -> Result<(), String>
     tokio::fs::write(&path, content).await.map_err(|e| e.to_string())
 }
 
-/// 用户在「新建任务」里对浏览器接管做了决定：accept=true 由 VortexDL 接管，
-/// false 交还浏览器下载（扩展据此取消或恢复浏览器那份）。
+/// 用户在「新建任务」里对浏览器接管做了决定：takeover 由 VortexDL 接管，
+/// browser 交还浏览器下载，cancel 两边都不下（扩展据此取消或恢复浏览器那份）。
 #[tauri::command]
-pub fn resolve_takeover(id: String, accept: bool) {
-    crate::engine::takeover::resolve(&id, accept);
+pub fn resolve_takeover(id: String, decision: String) {
+    crate::engine::takeover::resolve(&id, &decision);
+}
+
+/// 前端已注册接管事件监听：取回冷启动期间积压的接管请求（此后新请求直接推送）。
+#[tauri::command]
+pub fn takeover_ui_ready() -> Vec<serde_json::Value> {
+    crate::engine::takeover::ui_ready()
+}
+
+/// 一键安装浏览器插件：释放内嵌扩展到固定目录、预登记唤醒宿主并打开浏览器扩展管理页。
+#[tauri::command]
+pub async fn install_browser_extension(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let (dir, opened) = crate::engine::takeover::install_extension(&state).await?;
+    Ok(serde_json::json!({ "dir": dir, "opened": opened }))
+}
+
+/// 在资源管理器中打开已释放的插件目录（供「加载已解压的扩展」选取）。
+#[tauri::command]
+pub async fn open_browser_extension_dir(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let dir = crate::engine::takeover::extension_dir(&state.data_dir);
+    if !dir.is_dir() {
+        return Err("插件尚未安装，请先点击「安装浏览器插件」".into());
+    }
+    #[cfg(windows)]
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }

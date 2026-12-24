@@ -42,13 +42,13 @@ function adoptTakeover(p: { id: string; url: string; fileName: string } | null |
 }
 
 /** 把用户对浏览器接管的决定告诉桌面端（同一个请求只回传一次） */
-async function resolveTakeover(accept: boolean) {
+async function resolveTakeover(decision: 'takeover' | 'browser' | 'cancel') {
   const id = takeoverId.value;
   if (!id || takeoverResolved) return;
   takeoverResolved = true;
   takeoverId.value = null;
   try {
-    await api.resolveTakeover(id, accept);
+    await api.resolveTakeover(id, decision);
   } catch {
     // 桌面端已退出：扩展轮询超时会自行把下载还给浏览器
   }
@@ -56,7 +56,7 @@ async function resolveTakeover(accept: boolean) {
 
 /** 「使用浏览器下载」：放弃接管，让浏览器继续下它自己那份 */
 function handBackToBrowser() {
-  void resolveTakeover(false);
+  void resolveTakeover('browser');
   emit('close');
 }
 
@@ -74,12 +74,19 @@ function urlBaseName(u: string): string {
   }
 }
 
+/** 预填名是否只是从 URL 猜出来的（未编码或已解码的 URL 末段都算自动，可被探测结果覆盖） */
+function isAutoName(name: string, url: string): boolean {
+  const clean = url.split('?')[0].split('#')[0];
+  const raw = clean.split('/').pop() ?? '';
+  return name === urlBaseName(url) || name === raw;
+}
+
 watch(
   () => props.isOpen,
   (open) => {
     if (!open) {
-      // 关掉弹窗 = 放弃接管：必须把浏览器那份下载放回去，否则文件会卡在暂停态
-      void resolveTakeover(false);
+      // 关掉弹窗（取消 / X / Esc）= 两边都不下：连同浏览器那份一起取消，否则它会一直卡在暂停态
+      void resolveTakeover('cancel');
       return;
     }
     // 每次打开重置表单（上次的链接/文件名不能残留，否则自动取名逻辑被旧值挡住）
@@ -101,7 +108,7 @@ watch(
     if (props.prefill) {
       url.value = props.prefill.url;
       fileName.value = props.prefill.fileName;
-      fileNameAuto.value = props.prefill.fileName === urlBaseName(props.prefill.url);
+      fileNameAuto.value = isAutoName(props.prefill.fileName, props.prefill.url);
     }
   },
 );
@@ -113,12 +120,13 @@ watch(
     if (!props.isOpen) return;
     // 与打开时同一条（或随打开一起变化）已由上面的监听处理
     if ((next?.id ?? null) === takeoverId.value) return;
-    void resolveTakeover(false);
+    // 上一条还没决定就被顶掉：交还浏览器，不丢文件
+    void resolveTakeover('browser');
     adoptTakeover(next);
     if (next) {
       url.value = next.url;
       fileName.value = next.fileName;
-      fileNameAuto.value = next.fileName === urlBaseName(next.url);
+      fileNameAuto.value = isAutoName(next.fileName, next.url);
     }
   },
 );
@@ -159,7 +167,7 @@ function handleUrlChange(val: string) {
     const cleanUrl = val.split('?')[0].split('#')[0];
     const last = cleanUrl.split('/').pop() ?? '';
     if (last && last.includes('.')) {
-      fileName.value = decodeURIComponent(last);
+      fileName.value = urlBaseName(val);
       fileNameAuto.value = true;
     }
   }
@@ -263,7 +271,7 @@ async function submit() {
       }
       store.addToast(`已批量创建 ${lines.length} 个任务`, 'success');
       // 批量里真有接管那条链接才算接管，否则把浏览器那份下载还回去
-      await resolveTakeover(lines.includes(takeoverUrl.value));
+      await resolveTakeover(lines.includes(takeoverUrl.value) ? 'takeover' : 'browser');
       emit('close');
       return;
     }
@@ -306,7 +314,7 @@ async function submit() {
       'success',
     );
     // 只有真下了接管那条链接才让扩展清掉浏览器副本（用户可能改了链接或切到了 BT 标签）
-    await resolveTakeover(url.value.trim() === takeoverUrl.value);
+    await resolveTakeover(url.value.trim() === takeoverUrl.value ? 'takeover' : 'browser');
     emit('close');
   } catch (e) {
     errorMsg.value = `创建失败: ${String(e)}`;

@@ -192,6 +192,43 @@ function copyToken(token: string) {
   navigator.clipboard.writeText(token);
   store.addToast('接管 Token 已复制', 'info');
 }
+
+// 浏览器插件一键安装：释放内嵌扩展到数据目录并预登记唤醒宿主，再按引导在扩展页加载
+const installingExt = ref(false);
+const extInstall = ref<{ dir: string; opened: boolean } | null>(null);
+
+async function installExtension() {
+  if (!isTauri) {
+    store.addToast('浏览器演示模式不支持安装插件', 'info');
+    return;
+  }
+  installingExt.value = true;
+  try {
+    extInstall.value = await api.installBrowserExtension();
+    if (local.browserTakeoverToken) {
+      await navigator.clipboard.writeText(local.browserTakeoverToken).catch(() => {});
+    }
+    store.addLog(`已释放浏览器插件到 ${extInstall.value.dir}`, 'info');
+  } catch (e) {
+    store.addToast(`安装插件失败: ${String(e)}`, 'error');
+  } finally {
+    installingExt.value = false;
+  }
+}
+
+async function openExtDir() {
+  try {
+    await api.openBrowserExtensionDir();
+  } catch (e) {
+    store.addToast(String(e), 'error');
+  }
+}
+
+async function copyExtDir() {
+  if (!extInstall.value?.dir) return;
+  await navigator.clipboard.writeText(extInstall.value.dir).catch(() => {});
+  store.addToast('插件目录已复制', 'info');
+}
 </script>
 
 <template>
@@ -508,8 +545,55 @@ function copyToken(token: string) {
                 </div>
               </div>
               <p class="text-[10px] leading-relaxed text-slate-400">
-                启用后，配套浏览器扩展（仓库 browser-extension/ 目录，开发者模式加载）会把浏览器新下载自动转交 VortexDL。
+                启用后，配套浏览器扩展（点下方「安装浏览器插件」按引导加载）会把浏览器新下载自动转交 VortexDL。
               </p>
+              <div class="space-y-1.5 border-t border-slate-200 pt-2 dark:border-slate-700">
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="shrink-0 cursor-pointer rounded-md bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60"
+                    :disabled="installingExt"
+                    @click="installExtension"
+                  >
+                    {{ installingExt ? '准备中…' : '安装浏览器插件' }}
+                  </button>
+                  <span class="text-[10px] text-slate-400">释放插件到本机并预配置，按引导加载即可</span>
+                </div>
+                <div
+                  v-if="extInstall"
+                  class="space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5 text-[11px] leading-relaxed dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <p class="font-semibold text-slate-700 dark:text-slate-300">
+                    {{ extInstall.opened ? '已在浏览器打开扩展管理页，请：' : '未找到 Chrome/Edge，请手动打开扩展管理页（chrome://extensions 或 edge://extensions），然后：' }}
+                  </p>
+                  <p class="text-slate-600 dark:text-slate-400">1. 打开右上角「开发者模式」</p>
+                  <p class="text-slate-600 dark:text-slate-400">2. 点「加载已解压的扩展程序」，选择下方目录</p>
+                  <p class="text-slate-600 dark:text-slate-400">3. 打开扩展的「选项」，粘贴 Token（点安装时已复制到剪贴板）</p>
+                  <div class="flex items-center gap-1.5">
+                    <code
+                      class="flex-1 truncate rounded bg-slate-100 px-2 py-1 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      :title="extInstall.dir"
+                    >{{ extInstall.dir }}</code>
+                    <button
+                      type="button"
+                      class="shrink-0 cursor-pointer rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      @click="openExtDir"
+                    >
+                      打开目录
+                    </button>
+                    <button
+                      type="button"
+                      class="shrink-0 cursor-pointer rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      @click="copyExtDir"
+                    >
+                      复制路径
+                    </button>
+                  </div>
+                  <p class="text-[10px] text-slate-400">
+                    如之前从仓库目录加载过旧插件，请先在扩展页移除那一份，避免两份同时接管下载。
+                  </p>
+                </div>
+              </div>
             </div>
 
             <p class="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">

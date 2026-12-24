@@ -2,7 +2,7 @@
 // 外壳：标题栏 → 流速中枢仪表台 → 任务流列表 → 状态栏 → 弹窗族 → Toast
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAppStore } from './stores/app';
-import { isTauri } from './lib/bridge';
+import { api, isTauri } from './lib/bridge';
 import TitleBar from './components/TitleBar.vue';
 import FlowSpeedDial from './components/FlowSpeedDial.vue';
 import TaskStreamDeck from './components/TaskStreamDeck.vue';
@@ -91,6 +91,19 @@ onMounted(async () => {
         isNewTaskOpen.value = true;
       },
     );
+    // 冷启动被扩展拉起的场景：监听注册之前到达的接管请求暂存在后端，这里取回。
+    // 只弹最新一条，其余交还浏览器（和弹窗已被占用时新请求的处置一致）
+    try {
+      const early = await api.takeoverUiReady();
+      for (const item of early.slice(0, -1)) {
+        await api.resolveTakeover(item.id, 'browser');
+      }
+      const latest = early[early.length - 1];
+      if (latest) {
+        newTaskPrefill.value = latest;
+        isNewTaskOpen.value = true;
+      }
+    } catch {}
   }
 });
 onBeforeUnmount(() => {

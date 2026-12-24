@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "极涌 VortexDL 下载接管",
-  "version": "1.3.0",
+  "version": "1.4.2",
   "description": "将浏览器下载默认转交给 VortexDL 桌面下载器（多线程分块加速）",
-  "permissions": ["downloads", "storage"],
-  "host_permissions": ["http://127.0.0.1/*"],
+  "permissions": ["downloads", "storage", "nativeMessaging"],
+  "host_permissions": ["http://127.0.0.1/*", "http://*/*", "https://*/*"],
   "action": {
     "default_title": "极涌 VortexDL 下载接管"
   },

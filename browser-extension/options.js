@@ -32,7 +32,7 @@ document.getElementById('test').addEventListener('click', async () => {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/download`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Token': token },
+      headers: { 'Content-Type': 'application/json', 'X-Token': token, 'X-Extension-Id': chrome.runtime.id },
       body: JSON.stringify({ url: '' }),
     });
     const data = await r.json().catch(() => ({}));

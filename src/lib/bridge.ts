@@ -82,9 +82,21 @@ export const api = {
   saveTextFile(path: string, content: string): Promise<void> {
     return invoke('save_text_file', { path, content });
   },
-  /** 浏览器接管：把用户在「新建任务」里的决定告诉桌面端（true=接管，false=交还浏览器下载） */
-  resolveTakeover(id: string, accept: boolean): Promise<void> {
-    return invoke('resolve_takeover', { id, accept });
+  /** 浏览器接管：把用户在「新建任务」里的决定告诉桌面端（takeover=接管，browser=交还浏览器，cancel=两边都不下） */
+  resolveTakeover(id: string, decision: 'takeover' | 'browser' | 'cancel'): Promise<void> {
+    return invoke('resolve_takeover', { id, decision });
+  },
+  /** 界面就绪声明：取回冷启动期间积压的浏览器接管请求（此后新请求直接推送） */
+  takeoverUiReady(): Promise<{ id: string; url: string; fileName: string }[]> {
+    return invoke('takeover_ui_ready');
+  },
+  /** 一键安装浏览器插件：释放内嵌扩展到固定目录、预登记唤醒宿主并打开扩展管理页 */
+  installBrowserExtension(): Promise<{ dir: string; opened: boolean }> {
+    return invoke('install_browser_extension');
+  },
+  /** 打开已释放的插件目录（供加载已解压的扩展选取） */
+  openBrowserExtensionDir(): Promise<void> {
+    return invoke('open_browser_extension_dir');
   },
   /** 重新下载：清断点从零开始（保留任务 id 与已完成的最终文件） */
   restartTask(id: string): Promise<void> {
